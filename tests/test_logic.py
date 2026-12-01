@@ -143,6 +143,36 @@ class Tracking(unittest.TestCase):
         tr.update(self.frame([], x=600), 5)
         self.assertEqual(len(tr.tracks), 1)
 
+    def test_worker_back_under_a_new_track_is_not_alerted_again(self):
+        tr = PersonTracker(window=6, min_votes=3, max_age=1.0, ttl=60)
+        evs = []
+        for t in (0, 0.5, 1.0):                         # alert
+            evs += tr.update(self.frame(["Hard_Hat"]), t)
+        for t in (5, 5.5, 6.0):                         # out of view > max_age, back at the same spot
+            evs += tr.update(self.frame(["Hard_Hat"], x=110), t)
+        self.assertEqual(len(evs), 1)
+        self.assertEqual(len({p.track for p in self.frame([])} | set(tr.tracks)), 2)   # it is a new track
+        for t in (8, 8.5, 9.0):                         # a different item at that spot still alerts
+            evs += tr.update(self.frame(["Reflective_Vest"], x=110), t)
+        self.assertEqual([e["missing"] for e in evs], ["Hard_Hat", "Reflective_Vest"])
+        for t in (10, 10.5, 11.0):                      # someone elsewhere without a hat still alerts
+            evs += tr.update(self.frame(["Hard_Hat"], x=900), t)
+        self.assertEqual(len(evs), 3)
+        for t in (70, 70.5, 71.0):                      # after ttl the first spot alerts again
+            evs += tr.update(self.frame(["Hard_Hat"], x=100), t)
+        self.assertEqual(len(evs), 4)
+
+    def test_neighbours_each_get_their_alert(self):
+        """Workers shoulder to shoulder (centres one box width apart) are different people."""
+        tr = PersonTracker(window=6, min_votes=3)
+        evs = []
+        for t in (0, 0.5, 1.0):
+            people = []
+            for x in (100, 200, 300):
+                people += self.frame(["Hard_Hat"], x=x)
+            evs += tr.update(people, t)
+        self.assertEqual(len(evs), 3)
+
 
 class Config(unittest.TestCase):
     def test_round_trip_and_defaults(self):

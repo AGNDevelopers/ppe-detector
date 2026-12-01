@@ -11,6 +11,44 @@
   @media (max-width: 1100px) { .reader-grid { grid-template-columns: minmax(0, 1fr); } }
   .stack { display: grid; gap: 20px; min-width: 0; }
   .kpi.red b { color: var(--red-ink); }
+  .req-line { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .kpi-note { color: var(--faint); font-size: 11.5px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .soundrow { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--body); margin: 0 0 12px; cursor: pointer; }
+  .soundrow input { width: 16px; height: 16px; accent-color: #2563eb; }
+  .soundrow small { color: var(--faint); }
+
+  /* source tabs (same three as the License Plate Reader) */
+  .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
+  .mode { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; text-align: left; cursor: pointer;
+    background: var(--card, #1e293b); border: 1px solid var(--line); color: var(--muted); font: inherit; transition: border-color .15s, background .15s; }
+  .mode:hover { border-color: rgba(255, 255, 255, .22); }
+  .mode .bi { font-size: 22px; color: var(--muted); }
+  .mode b { display: block; color: var(--text); font-size: 14px; font-weight: 600; }
+  .mode small { display: block; font-size: 12px; color: var(--faint); }
+  .mode[aria-selected="true"] { border-color: var(--blue-ink); background: var(--blue-soft); }
+  .mode[aria-selected="true"] .bi { color: var(--blue-ink); }
+  @media (max-width: 700px) { .modes { grid-template-columns: minmax(0, 1fr); } }
+
+  /* live views */
+  .livebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .livebar .hint { font-size: 12.5px; color: var(--muted); flex: 1 1 220px; }
+  .livebar .url { flex: 1 1 320px; min-width: 0; }
+  .live-stage { position: relative; min-height: 300px; }
+  .live-stage canvas, .live-stage img { display: block; max-width: 100%; max-height: 64vh; }
+  .live-stage .empty { text-align: center; color: var(--muted); font-size: 13px; padding: 40px 16px; line-height: 1.6; }
+  .live-stage .empty b { color: var(--text); }
+  .livebadge { position: absolute; top: 10px; left: 10px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: rgba(220, 38, 38, .9); color: #fff; }
+  .livebadge.paused { background: rgba(71, 85, 105, .9); }
+  .nowline { margin: 10px 0 0; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .nowline b { color: var(--text); }
+  .alertbox { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; background: var(--amber-soft); color: var(--amber-ink); border: 1px solid var(--amber-line); }
+  .camalert { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; background: var(--red-soft); color: #fecaca;
+    border: 1px solid rgba(239, 68, 68, .45); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  .camalert b { color: #fff; }
+  .camalert .btn { margin-left: auto; }
+  .camok { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; background: var(--green-soft); color: var(--green-ink); border: 1px solid var(--green-line); }
 
   .drop { border: 1.5px dashed rgba(255, 255, 255, .16); border-radius: 14px; padding: 26px 16px; text-align: center;
     background: var(--inset); transition: border-color .15s, background .15s; }
@@ -138,17 +176,27 @@
       <section data-pane="check">
         <p class="section-label">Today at a glance</p>
         <div class="kpis">
-          <div class="kpi blue"><b id="kPeople">0</b><span>Workers checked</span></div>
+          <div class="kpi blue"><b id="kPeople">0</b><span>Workers checked <small class="kpi-note">in photos</small></span></div>
           <div class="kpi green"><b id="kOk">0</b><span>Fully equipped</span></div>
-          <div class="kpi red"><b id="kMissing">0</b><span>Missing gear</span></div>
+          <div class="kpi red"><b id="kMissing">0</b><span>Missing gear <small id="kMissingNote" class="kpi-note"></small></span></div>
           <div class="kpi amber"><b id="kUnclear">0</b><span>Can't tell</span></div>
         </div>
 
+        <nav class="modes" role="tablist" aria-label="Source">
+          <button class="mode" role="tab" type="button" data-src="photos" aria-selected="true">
+            <i class="bi bi-images"></i><span><b>Photos</b><small>Sample or uploaded pictures</small></span></button>
+          <button class="mode" role="tab" type="button" data-src="video" aria-selected="false">
+            <i class="bi bi-camera-video"></i><span><b>Video &amp; webcam</b><small>Clips or this computer</small></span></button>
+          <button class="mode" role="tab" type="button" data-src="camera" aria-selected="false">
+            <i class="bi bi-webcam"></i><span><b>Network camera</b><small>Live security cameras</small></span></button>
+        </nav>
+
         <div class="reader-grid">
           <div class="stack">
+            <div class="srcview stack" data-view="photos">
             <div class="card">
               <div class="card-head">
-                <h2><span class="icon-tile"><i class="bi bi-images"></i></span><span>Add photos<br><span style="font-size:12px;font-weight:400;color:var(--muted)" id="reqLine">Checks each worker for the required gear</span></span></h2>
+                <h2><span class="icon-tile"><i class="bi bi-images"></i></span><span>Add photos<br><span class="req-line">Checks each worker for the required gear</span></span></h2>
               </div>
               <div class="drop" id="drop">
                 <i class="bi bi-cloud-arrow-up"></i>
@@ -176,6 +224,62 @@
               <div class="meta" id="meta"></div>
               <div class="workers" id="workers"></div>
             </div>
+            </div>
+
+            <!-- VIDEO / WEBCAM: the browser plays it and sends frames to /api/frame -->
+            <div class="srcview" data-view="video" hidden>
+            <div class="card">
+              <div class="card-head">
+                <h2><span class="icon-tile"><i class="bi bi-camera-video"></i></span><span>Video &amp; webcam<br><span class="req-line">Checks each worker for the required gear</span></span></h2>
+              </div>
+              <div class="livebar">
+                <span class="hint" id="videoName">Play a recording or use this computer's camera.</span>
+                <label class="btn primary" for="videoFile"><i class="bi bi-folder2-open"></i> Open video</label>
+                <input type="file" id="videoFile" accept="video/*" hidden>
+                <button class="btn" id="webcamBtn" type="button"><i class="bi bi-webcam"></i> Use webcam</button>
+                <select id="camSelect" class="field" aria-label="Camera" hidden></select>
+                <button class="btn" id="videoStop" type="button" disabled><i class="bi bi-stop-circle"></i> Stop</button>
+              </div>
+              <div class="alertbox" id="videoErr" role="alert" hidden></div>
+              <div class="stage live-stage">
+                <canvas id="videoOut" width="960" height="540" hidden></canvas>
+                <div class="empty" id="videoEmpty"><i class="bi bi-camera-video" style="font-size:28px"></i><br><b>No video playing</b><br>Open a site or CCTV clip, or stand in front of your webcam with and without a hard hat.</div>
+                <span class="livebadge" id="videoBadge" hidden></span>
+                <video id="video" muted playsinline hidden></video>
+              </div>
+              <div class="nowline" id="videoNow" hidden></div>
+            </div>
+            </div>
+
+            <!-- NETWORK CAMERA: read and checked on the server, shown as MJPEG (/stream) -->
+            <div class="srcview" data-view="camera" hidden>
+            <div class="card">
+              <div class="card-head">
+                <h2><span class="icon-tile"><i class="bi bi-webcam"></i></span><span>Network camera<br><span class="req-line">Checks each worker for the required gear</span></span></h2>
+              </div>
+              <div class="livebar">
+                <label for="streamSrc" class="hint" style="flex-basis:100%">Enter the address of a network camera (or the path of a video file on this computer).</label>
+                <input type="text" id="streamSrc" class="field url" placeholder="rtsp://user:password@192.168.1.20:554/stream1" autocomplete="off" spellcheck="false">
+                <select id="streamEvery" class="field" aria-label="How often to check">
+                  <option value="1">Check every frame</option>
+                  <option value="2" selected>Every 2nd frame</option>
+                  <option value="5">Every 5th frame</option>
+                  <option value="10">Every 10th frame</option>
+                </select>
+                <button class="btn primary" id="streamStart" type="button"><i class="bi bi-plug"></i> Connect</button>
+                <button class="btn" id="streamStop" type="button" disabled><i class="bi bi-stop-circle"></i> Stop</button>
+              </div>
+              <div class="alertbox" id="streamErr" role="alert" hidden></div>
+              <div class="camalert" id="camAlert" role="alert" hidden></div>
+              <div class="camok" id="camOk" role="status" hidden></div>
+              <div class="stage live-stage">
+                <div class="empty" id="streamEmpty"><i class="bi bi-webcam" style="font-size:28px"></i><br><b>Not connected</b><br>Paste the camera's address above. It usually starts with rtsp:// and is in the camera's settings.</div>
+                <img id="streamImg" alt="Live camera with workers marked" hidden>
+                <span class="livebadge" id="camBadge" hidden>Live</span>
+              </div>
+              <p class="nowline" id="camNote" hidden></p>
+            </div>
+            </div>
           </div>
 
           <div class="card">
@@ -199,7 +303,7 @@
       <section data-pane="log" hidden>
         <div class="card">
           <div class="card-head">
-            <div><h2><i class="bi bi-journal-text"></i> Safety Log</h2><p>Every photo checked, saved on this computer per day.</p></div>
+            <div><h2><i class="bi bi-journal-text"></i> Safety Log</h2><p>Every photo checked and every live alert (video, webcam, camera), saved on this computer per day.</p></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <a class="btn export" id="csv" href="#"><i class="bi bi-filetype-csv"></i> Export CSV</a>
               <a class="btn" id="json" href="#"><i class="bi bi-filetype-json"></i> Export JSON</a>
@@ -217,7 +321,7 @@
           </div>
           <div class="table-wrap">
             <table class="log">
-              <thead><tr><th class="col-pic">Picture</th><th>Result</th><th>Workers</th><th>What's missing</th><th>Time</th><th class="col-photo">Photo</th></tr></thead>
+              <thead><tr><th class="col-pic">Picture</th><th>Result</th><th>Workers</th><th>What's missing</th><th>Time</th><th class="col-photo">Source</th></tr></thead>
               <tbody id="logBody"></tbody>
             </table>
           </div>
@@ -234,6 +338,7 @@
             <div class="req" id="req"></div>
             <div class="card-head" style="margin-top:22px"><h2><i class="bi bi-zoom-in"></i> Far-away workers</h2></div>
             <p class="help">Small workers (far from the camera, wide CCTV views) get a second, zoomed-in look so their hard hat and vest can be found. On test CCTV pictures this more than doubled the hard hats found.</p>
+            <label class="soundrow"><input type="checkbox" id="soundOn"> Sound for live alerts and camera signal loss <small>(this browser only)</small></label>
             <select class="field" id="zoom" aria-label="Zoom for far-away workers">
               <option value="people">Zoom in on small workers (recommended)</option>
               <option value="tiles">Zoom into the whole picture in 4 parts (slowest)</option>
@@ -321,8 +426,12 @@
   const resultChip = (r) => chip(...RESULT[r.result]);
   const gapText = (r) => Object.entries(r.gaps || {}).map(([k, n]) => (n > 1 ? `${n}× ` : "") + `no ${lower(k)}`).join(", ");
 
-  // ---- tabs ----
+  // ---- tabs: pages (#check #log #settings #guide) and the Checker's sources (#photos #video #camera; #webcam starts it) ----
+  const SRC_OF_HASH = { photos: "photos", video: "video", webcam: "video", camera: "camera" };
+  let source = "photos";
   function showTab(name) {
+    let src = null;
+    if (SRC_OF_HASH[name]) { src = SRC_OF_HASH[name]; name = "check"; }
     if (!TITLES[name]) name = "check";
     document.querySelectorAll("[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== name; });
     document.querySelectorAll(".nav-btn").forEach((b) => {
@@ -330,12 +439,17 @@
       b.classList.toggle("active", on);
       if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
-    $("eyebrow").textContent = TITLES[name];
-    if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+    $("eyebrow").textContent = name === "check" && source !== "photos" ? `Checker · ${source === "video" ? "Video & webcam" : "Network camera"}` : TITLES[name];
+    if (src) setSource(src);
+    const want = name === "check" && source !== "photos" ? source : name;
+    if (location.hash !== "#" + want) history.replaceState(null, "", "#" + want);
   }
-  window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+  window.addEventListener("hashchange", () => {
+    const hsh = location.hash;
+    showTab(hsh.slice(1));
+    if (hsh === "#webcam") startWebcam();
+  });
   document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.goto)));
-  showTab(location.hash.slice(1));
 
   // ---- clock + health ----
   function tick() {
@@ -363,8 +477,9 @@
 
   // ---- settings ----
   function renderSettings() {
-    $("reqLine").textContent = cfg.required.length
+    const reqText = cfg.required.length
       ? `Checks each worker for: ${list(cfg.required)}` : "No gear is required: tick items in Settings";
+    document.querySelectorAll(".req-line").forEach((e) => { e.textContent = reqText; });
     $("req").replaceChildren(...ITEMS.map((it) => {
       const l = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.value = it.id; cb.checked = cfg.required.includes(it.id);
       if (it.supported === false) { cb.disabled = true; cb.checked = false; l.style.opacity = ".55"; l.title = "The current detection model can't see this item yet"; }
@@ -508,13 +623,26 @@
     renderAll();
   }
   const pass = (r, f) => f === "all" || r.result === f || (f === "unclear" && r.result === "nobody");
+  // Where a log entry came from: the photo's name, or e.g. "Webcam · worker #3" for a live alert.
+  function whereText(r) {
+    if (!r.source || r.source === "photo") return r.file;
+    const label = { video: "Video", webcam: "Webcam", camera: "Camera" }[r.source] || "Live";
+    // webcam / camera names already start with "Webcam" / "Camera"; a video's name is the file name
+    let s = (r.file || "").startsWith(label) ? r.file : `${label} ${r.file || ""}`.trim();
+    if (r.video_time != null) s += ` at ${Math.floor(r.video_time / 60)}:${pad(Math.floor(r.video_time % 60))}`;
+    return r.track ? `${s} · worker #${r.track}` : s;
+  }
 
   function renderAll() {
-    const sum = (k) => todayRows.reduce((a, r) => a + (r[k] || 0), 0);
-    $("kPeople").textContent = sum("people");
-    $("kOk").textContent = sum("ok");
-    $("kMissing").textContent = sum("missing");
-    $("kUnclear").textContent = sum("unclear");
+    // Photos log every worker; live sources only log alerts (a worker missing gear), so the
+    // worker / OK / can't-tell tiles count photos, and "missing gear" adds the live alerts.
+    const photos = todayRows.filter((r) => r.kind !== "alert"), live = todayRows.length - photos.length;
+    const sum = (rows, k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
+    $("kPeople").textContent = sum(photos, "people");
+    $("kOk").textContent = sum(photos, "ok");
+    $("kMissing").textContent = sum(photos, "missing") + live;
+    $("kMissingNote").textContent = live ? `incl. ${live} live alert${live === 1 ? "" : "s"}` : "";
+    $("kUnclear").textContent = sum(photos, "unclear");
     $("pillToday").textContent = `${todayRows.length} checked`;
     const viol = todayRows.filter((r) => r.result === "violation").length;
     $("navBadge").hidden = !viol; $("navBadge").textContent = viol;
@@ -529,7 +657,7 @@
       const body = el("div"); const row1 = el("div", "row1");
       row1.append(resultChip(r));
       if (r.people) row1.append(el("span", "sub", `${r.people} worker${r.people > 1 ? "s" : ""}`));
-      body.append(row1, el("div", "sub", (gapText(r) ? gapText(r) + " · " : "") + `${timeOf(r)} · ${r.file}`));
+      body.append(row1, el("div", "sub", (gapText(r) ? gapText(r) + " · " : "") + `${timeOf(r)} · ${whereText(r)}`));
       it.append(im, body);
       it.addEventListener("click", () => zoom(r.picture));
       feed.append(it);
@@ -548,7 +676,8 @@
       im.addEventListener("click", () => zoom(r.picture)); pic.append(im);
       const st = el("td"); st.append(resultChip(r));
       const wk = el("td", "", r.people ? `${r.ok} of ${r.people} OK` + (r.unclear ? ` · ${r.unclear} can't tell` : "") : "-");
-      tr.append(pic, st, wk, el("td", "", gapText(r) || "-"), el("td", "time", timeOf(r)), el("td", "file col-photo", r.file));
+      const where = el("td", "file col-photo", whereText(r)); where.title = whereText(r);
+      tr.append(pic, st, wk, el("td", "", gapText(r) || "-"), el("td", "time", timeOf(r)), where);
       tb.append(tr);
     }
     $("logCount").textContent = rows.length ? `${rows.length} of ${logRows.length} on ${viewDay === today() ? "today" : viewDay}` + (rows.length > 500 ? " (first 500 shown; export for all)" : "") : "";
@@ -567,6 +696,266 @@
   $("logSearch").addEventListener("input", renderAll);
   $("day").addEventListener("change", (e) => loadLog(e.target.value));
 
+  /* ================= LIVE SOURCES (same design as the License Plate Reader) ================= */
+  const SRC_TEXT = { photo: "Photo", video: "Video", webcam: "Webcam", camera: "Camera" };
+  const newSession = () => "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const STATUS_COLOR = { ok: "#22c55e", missing: "#ef4444", unclear: "#f59e0b" };
+  const ITEM_COLOR = { Hard_Hat: "#facc15", Reflective_Vest: "#ff8c00", Safety_Glasses: "#3b82f6", Ear_Muffs: "#a855f7",
+                       Gloves: "#34d399", Boots: "#8ca0b4" };
+
+  function setSource(src) {
+    if (src === source) return;
+    if (src !== "video") stopVideo();
+    if (src !== "camera") stopStream();
+    source = src;
+    document.querySelectorAll(".srcview").forEach((v) => { v.hidden = v.dataset.view !== src; });
+    document.querySelectorAll(".mode").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.src === src)));
+    showTab(src === "photos" ? "check" : src);
+  }
+  document.querySelectorAll(".mode").forEach((b) => b.addEventListener("click", () => setSource(b.dataset.src)));
+
+  // A new alert from a live source: into today's activity and the log, with a toast and a beep.
+  let audioCtx = null;
+  function beep(kind) {
+    if (!soundOn()) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      audioCtx.resume?.();
+      const t = audioCtx.currentTime;
+      const notes = kind === "lost" ? [[0, 880], [0.25, 660], [0.5, 440], [0.9, 880], [1.15, 660], [1.4, 440]]
+        : kind === "back" ? [[0, 660], [0.15, 990]] : [[0, 740], [0.18, 740]];
+      for (const [dt, f] of notes) {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = f;
+        o.type = kind === "lost" ? "sawtooth" : "sine";
+        g.gain.setValueAtTime(0.0001, t + dt); g.gain.exponentialRampToValueAtTime(0.12, t + dt + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.2);
+        o.connect(g).connect(audioCtx.destination); o.start(t + dt); o.stop(t + dt + 0.22);
+      }
+    } catch {}
+  }
+  function addEntries(entries) {
+    if (!entries || !entries.length) return;
+    const fresh = entries.slice().reverse();
+    todayRows = fresh.concat(todayRows);
+    if (viewDay === today()) logRows = todayRows;
+    renderAll();
+    for (const e of entries) toast(`${SRC_TEXT[e.source] || "Live"}: worker #${e.track} has ${gapText(e)}`);
+    beep("alert");
+  }
+
+  // Draw a frame with the result: workers (green / red / amber) and the gear found.
+  function drawResult(canvas, srcCanvas, res) {
+    const w = srcCanvas.width, h = srcCanvas.height;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(srcCanvas, 0, 0);
+    const lw = Math.max(2, Math.round(Math.max(w, h) / 500)), fs = Math.max(12, Math.round(Math.max(w, h) / 70));
+    ctx.font = `600 ${fs}px Inter, "Segoe UI", sans-serif`;
+    for (const it of res.items) {
+      const [x1, y1, x2, y2] = it.box;
+      ctx.strokeStyle = ITEM_COLOR[it.item] || "#cbd5e1"; ctx.lineWidth = Math.max(1, lw - 1);
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    }
+    for (const p of res.workers) {
+      const [x1, y1, x2, y2] = p.box, col = STATUS_COLOR[p.status];
+      ctx.strokeStyle = col; ctx.lineWidth = lw + 1; ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+      const text = (p.status === "missing" ? "NO " + p.missing.map((k) => (LABELS[k] || k).toUpperCase()).join(", ")
+        : p.status === "unclear" ? "CAN'T TELL" : "OK") + (p.track ? `  #${p.track}` : "");
+      const tw = ctx.measureText(text).width, th = fs + 6, ty = Math.max(th, y1);
+      ctx.fillStyle = col; ctx.fillRect(x1, ty - th, tw + 10, th);
+      ctx.fillStyle = "#fff"; ctx.fillText(text, x1 + 5, ty - 5);
+    }
+  }
+  function nowText(res, alerts) {
+    const c = res.counts;
+    return `<span>In view: <b>${c.people}</b> worker${c.people === 1 ? "" : "s"}</span>` +
+      `<span style="color:#34d399">${c.ok} OK</span><span style="color:#f87171">${c.missing} missing gear</span>` +
+      `<span style="color:#fbbf24">${c.unclear} can't tell</span><span>Alerts so far: <b>${alerts}</b></span>` +
+      `<span>${(res.ms / 1000).toFixed(2)} s per check</span>`;
+  }
+
+  /* ---- video file / webcam: the browser plays it, frames go to /api/frame ---- */
+  const video = $("video"), vid = { session: null, webcam: false, stream: null, name: "", alerts: 0, dark: 0, token: 0,
+    staging: document.createElement("canvas") };
+  function videoUI(on, name) {
+    $("videoOut").hidden = !on; $("videoBadge").hidden = !on; $("videoEmpty").hidden = on; $("videoNow").hidden = !on;
+    $("videoStop").disabled = !on; $("videoName").textContent = name || "Play a recording or use this computer's camera.";
+  }
+  async function startVideo(src, webcam, name) {
+    stopVideo();
+    $("videoErr").hidden = true; vid.dark = 0; vid.alerts = 0;
+    vid.webcam = webcam; vid.name = name; vid.session = newSession();
+    try { await fetch("/api/reset?session=" + vid.session, { method: "POST" }); } catch {}
+    if (webcam) { vid.stream = src; video.removeAttribute("src"); video.srcObject = src; }
+    else { video.srcObject = null; video.src = src; video.loop = false; }
+    try { await video.play(); } catch (e) { $("videoErr").textContent = "This video can't be played in the browser. Try an MP4 (H.264) file."; $("videoErr").hidden = false; return; }
+    videoUI(true, name);
+    $("videoBadge").classList.remove("paused"); $("videoBadge").textContent = "Live · checking";
+    videoLoop(++vid.token);
+  }
+  // A covered, switched-off or busy camera delivers black frames rather than an error: say so.
+  const probe = document.createElement("canvas"); probe.width = 32; probe.height = 18;
+  function isDark(c) {
+    const p = probe.getContext("2d", { willReadFrequently: true }); p.drawImage(c, 0, 0, 32, 18);
+    const d = p.getImageData(0, 0, 32, 18).data; let s = 0;
+    for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2];
+    return s / (d.length / 4) / 3 < 6;
+  }
+  const toBlob = (c) => new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+  async function videoLoop(token) {
+    while (token === vid.token && !video.paused && !video.ended) {
+      if (!video.videoWidth) { await sleep(50); continue; }
+      const s = vid.staging; s.width = video.videoWidth; s.height = video.videoHeight;
+      s.getContext("2d").drawImage(video, 0, 0);
+      if (vid.webcam) {
+        vid.dark = isDark(s) ? vid.dark + 1 : 0;
+        $("videoErr").hidden = vid.dark < 8;
+        if (vid.dark >= 8) $("videoErr").textContent = "The camera is sending a black picture. Check that it isn't covered or switched off, and close other apps that may be using it"
+          + ($("camSelect").hidden ? "." : ", or choose another camera from the list.");
+      }
+      const t = vid.webcam ? performance.now() / 1000 : video.currentTime;
+      const src = vid.webcam ? "webcam" : "video";
+      try {
+        const r = await fetch(`/api/frame?session=${vid.session}&t=${t.toFixed(3)}&source=${src}&name=${encodeURIComponent(vid.name)}`,
+          { method: "POST", body: await toBlob(s), headers: { "Content-Type": "image/jpeg" } });
+        const res = await r.json();
+        if (!r.ok) throw new Error(res.error || "The checker couldn't check this frame.");
+        if (token !== vid.token) break;
+        drawResult($("videoOut"), s, res);
+        vid.alerts += res.entries.length; addEntries(res.entries);
+        $("videoNow").innerHTML = nowText(res, vid.alerts);
+        $("videoBadge").textContent = res.counts.missing ? `Live · ${res.counts.missing} missing gear` : "Live · checking";
+      } catch (e) {
+        toast(e.message === "Failed to fetch" ? "The checker isn't running. Start it again with start.bat." : e.message);
+        await sleep(1000);
+      }
+    }
+    if (token === vid.token && video.ended) { $("videoBadge").textContent = "Finished"; $("videoBadge").classList.add("paused"); }
+  }
+  function stopVideo() {
+    vid.token++; video.pause();
+    if (vid.stream) { vid.stream.getTracks().forEach((t) => t.stop()); vid.stream = null; }
+    if (video.src.startsWith("blob:")) URL.revokeObjectURL(video.src);
+    $("videoStop").disabled = true;
+    if (!$("videoBadge").hidden) { $("videoBadge").textContent = "Stopped"; $("videoBadge").classList.add("paused"); }
+  }
+  $("videoFile").addEventListener("change", (e) => {
+    const f = e.target.files[0]; if (f) startVideo(URL.createObjectURL(f), false, f.name); e.target.value = "";
+  });
+  async function startWebcam(deviceId) {
+    const want = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    if (deviceId) want.deviceId = { exact: deviceId };
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: want }); }
+    catch (e) {
+      $("videoErr").textContent = e && e.name === "NotReadableError"
+        ? "The camera is busy. Close other apps that are using it (video calls, camera app) and try again."
+        : e && e.name === "NotFoundError" ? "No camera was found on this computer."
+        : "Camera access was blocked. Allow camera access for this page in the browser's address bar, then try again.";
+      $("videoErr").hidden = false; return;
+    }
+    const label = (stream.getVideoTracks()[0]?.label || "").replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, "");
+    await startVideo(stream, true, label && label.length < 60 ? `Webcam · ${label}` : "Webcam");
+    try {   // after permission, camera names are known: offer a picker when there is more than one
+      const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+      const current = stream.getVideoTracks()[0]?.getSettings().deviceId;
+      $("camSelect").replaceChildren(...cams.map((c, i) => { const o = el("option", "", c.label || `Camera ${i + 1}`); o.value = c.deviceId; o.selected = c.deviceId === current; return o; }));
+      $("camSelect").hidden = cams.length < 2;
+    } catch {}
+  }
+  $("webcamBtn").addEventListener("click", () => startWebcam());
+  $("camSelect").addEventListener("change", (e) => startWebcam(e.target.value));
+  $("videoStop").addEventListener("click", stopVideo);
+
+  /* ---- network camera: read and checked on the server (/stream); signal state + alerts from /api/events ---- */
+  const strm = { session: null, poll: null, since: 0, src: "", state: null, lostAt: 0, alarmAt: 0, okTimer: null, failures: 0, alerts: 0 };
+  const fmtTime = (sec) => { const d = new Date(sec * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+  const fmtDur = (sec) => sec < 60 ? `${Math.round(sec)} s` : `${Math.floor(sec / 60)} min ${Math.round(sec % 60)} s`;
+  function streamUrl(resume) {
+    const p = new URLSearchParams({ src: strm.src, session: strm.session, every: $("streamEvery").value });
+    if (resume) p.set("resume", "1");
+    return "/stream?" + p.toString();
+  }
+  function showLost(text) {
+    const a = $("camAlert"); a.replaceChildren(el("b", "", "Camera signal lost"), el("span", "", text));
+    if (strm.alarmAt !== Infinity) {
+      const b = el("button", "btn ghost", "Silence alarm"); b.type = "button";
+      b.addEventListener("click", () => { strm.alarmAt = Infinity; b.remove(); }); a.append(b);
+    }
+    a.hidden = false; $("camOk").hidden = true;
+    $("camBadge").textContent = "Signal lost"; $("camBadge").classList.add("paused");
+  }
+  function onCamera(cam) {
+    if (!cam) return;
+    const prev = strm.state, now = Date.now() / 1000;
+    const state = cam.state === "live" && cam.last_frame_age > 10 ? "stale" : cam.state;   // no picture for 10 s = lost too
+    if (state === "reconnecting" || state === "stale") {
+      if (prev !== "reconnecting" && prev !== "stale") { strm.lostAt = cam.state === "reconnecting" ? cam.since : now - cam.last_frame_age; strm.alarmAt = 0; }
+      showLost(state === "stale" ? `No picture from the camera since ${fmtTime(strm.lostAt)}. Checking the connection…`
+        : `Lost at ${fmtTime(strm.lostAt)} (${fmtDur(now - strm.lostAt)} ago). Reconnecting automatically, attempt ${cam.attempt}. Workers can't be checked until it's back.`);
+      if (now - strm.alarmAt > 60) { beep("lost"); strm.alarmAt = now; }   // repeats every minute until silenced or back
+    } else if (state === "live") {
+      if (prev === "reconnecting" || prev === "stale") {
+        $("camAlert").hidden = true;
+        $("camOk").textContent = `Camera back at ${fmtTime(cam.since)}, after ${fmtDur(cam.since - strm.lostAt)} without a signal. Checking workers again.`;
+        $("camOk").hidden = false; clearTimeout(strm.okTimer); strm.okTimer = setTimeout(() => { $("camOk").hidden = true; }, 15000);
+        beep("back");
+      }
+      $("camBadge").textContent = "Live"; $("camBadge").classList.remove("paused");
+    } else if (state === "ended" && cam.live && strm.poll) {
+      $("streamImg").src = streamUrl(true);   // our own connection to the checker broke: re-attach
+    } else if (state === "ended" && !cam.live) {
+      $("camBadge").textContent = "Finished"; $("camBadge").classList.add("paused");
+    }
+    const notes = [];
+    if (cam.drops) notes.push(`Signal dropped ${cam.drops} time${cam.drops === 1 ? "" : "s"} since connecting.`);
+    notes.push(`Alerts so far: ${strm.alerts}.`);
+    $("camNote").textContent = notes.join(" "); $("camNote").hidden = false;
+    strm.state = state;
+  }
+  $("streamStart").addEventListener("click", () => {
+    const src = $("streamSrc").value.trim();
+    if (!src) { $("streamErr").textContent = "Enter the camera's address first."; $("streamErr").hidden = false; return; }
+    stopStream();
+    Object.assign(strm, { session: newSession(), since: 0, src, state: null, failures: 0, alerts: 0 });
+    $("streamErr").hidden = true;
+    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); } catch {}   // unlock sound with this click
+    const img = $("streamImg");
+    img.onerror = () => {
+      if (strm.state) return;   // was connected once: the checker keeps reconnecting and the banner says so
+      $("streamErr").textContent = "Couldn't connect. Check the address, username and password, and that this computer can reach the camera.";
+      $("streamErr").hidden = false; stopStream();
+    };
+    img.src = streamUrl(false);
+    img.hidden = false; $("streamEmpty").hidden = true; $("streamStop").disabled = false; $("camBadge").hidden = false;
+    $("camBadge").textContent = "Connecting…"; $("camBadge").classList.add("paused");
+    strm.poll = setInterval(async () => {
+      try {
+        const r = await (await fetch(`/api/events?session=${strm.session}&since=${strm.since}`, { cache: "no-store" })).json();
+        strm.since = r.next; strm.alerts += r.entries.length; addEntries(r.entries); onCamera(r.camera); strm.failures = 0;
+      } catch {
+        if (++strm.failures === 4) showLost("The checker isn't responding. Check that it's still running (start.bat).");
+      }
+    }, 700);
+  });
+  function stopStream() {
+    clearInterval(strm.poll); strm.poll = null;
+    const img = $("streamImg"); img.onerror = null; img.removeAttribute("src"); img.hidden = true;
+    $("streamEmpty").hidden = false; $("streamStop").disabled = true;
+    $("camAlert").hidden = true; $("camOk").hidden = true; $("camBadge").hidden = true; $("camNote").hidden = true; strm.state = null;
+  }
+  $("streamStop").addEventListener("click", stopStream);
+  $("streamImg").addEventListener("click", () => { if ($("streamImg").src) zoom($("streamImg").src); });
+
+  // Sound for live alerts and camera signal loss: a per-viewer choice, kept in this browser.
+  function soundOn() { try { return localStorage.getItem("ppeSound") !== "off"; } catch { return true; } }
+  $("soundOn").checked = soundOn();
+  $("soundOn").addEventListener("change", (e) => { try { localStorage.setItem("ppeSound", e.target.checked ? "on" : "off"); } catch {} });
+
+  const startHash = location.hash;
+  showTab(startHash.slice(1));
+  if (startHash === "#webcam") startWebcam();   // kiosk shortcut, like the License Plate Reader
   loadConfig().catch(() => toast("Couldn't load settings: is the checker running?"))
     .then(loadToday).then(() => loadLog(today()));
 })();

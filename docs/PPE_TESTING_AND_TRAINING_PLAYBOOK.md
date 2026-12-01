@@ -49,7 +49,8 @@ only when the same item is missing in several recent checks.
 | **Zoom (second look)** | For workers that look small, the PPE model is run again on a zoomed crop around them (`zoom: people`, default). `tiles` = 4 zoomed quarters of the whole picture. | Finds gear the first pass was too coarse to see | `zoom_regions`, `merge_dets` |
 | **Matching rules** | Plain Python. Body zones as a share of the worker's box height: hats/glasses/ear muffs at the top 30 %, vest 12–80 %, gloves 15–100 %, boots 60–110 %. | Which worker wears which item | `BODY_ZONES`, `assign_items` |
 | **Verdict rules** | Plain Python. Too small (`min_person_px`, in the 640 px model view) or the needed body part outside the picture = "can't tell". | **Every verdict and alert** | `judge` |
-| **Video tracker** | IoU tracking; alert when an item is missing in `min_votes` (3) of the last 6 checks; quiet for `ttl` (60 s) per worker and item. | When to alert, and how often | `PersonTracker` |
+| **Video tracker** | IoU tracking; alert when an item is missing in `min_votes` (3) of the last 6 checks; quiet for `ttl` (60 s) per worker and item, and also for a worker who left view and came back at the same spot. | When to alert, and how often | `PersonTracker` |
+| **Live sources** | Web app: video file / webcam (browser sends frames, `POST /api/frame`) and network cameras (`GET /stream`, read on the server, auto-reconnect). Same design as the License Plate Reader. | Which frames get checked; every alert becomes a Safety Log entry | `ppe_live.py`, `ppe_web.py` |
 
 > **Rule of thumb.** If gear is there but **not found**, the fix is in the **model**
 > (zoom, thresholds, or retraining). If gear is found but **given to the wrong worker**,

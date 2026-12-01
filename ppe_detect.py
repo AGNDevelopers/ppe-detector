@@ -596,12 +596,30 @@ class PersonTracker:
 
     A track reports a violation once `min_votes` of its last `window` checks were
     'missing' for the same item, then stays quiet for `ttl` seconds.
+    A worker who drops out of view for more than `max_age` comes back as a new track; so the
+    same item missing at the same spot (box overlap, or centres within one box width) within
+    `ttl` is not reported again either (end-to-end test 2026-12-01: one worker re-alerted as
+    #7, #12, #19, #27, #30 while a camera looped). Like LPR's "same plate within ttl". Only
+    alerts of tracks that have since ended count: while that worker is still tracked, anyone
+    next to them is someone else (six workers shoulder to shoulder each get their alert).
     """
 
     def __init__(self, window=6, min_votes=3, max_age=1.5, ttl=60.0, min_iou=0.3):
         self.window, self.min_votes, self.max_age, self.ttl, self.min_iou = window, min_votes, max_age, ttl, min_iou
         self.tracks: dict[int, dict] = {}
         self.next_id = 1
+        self.recent: list[tuple[str, tuple, float, int]] = []   # (item, box, time, track) of reported alerts
+
+    def _reported_here(self, item: str, box, t: float) -> bool:
+        w = max(1.0, box[2] - box[0])
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        for it, b, rt, track in self.recent:
+            if it != item or t - rt >= self.ttl or track in self.tracks:
+                continue
+            bx, by = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+            if iou(box, b) >= self.min_iou or ((cx - bx) ** 2 + (cy - by) ** 2) ** 0.5 <= w:
+                return True
+        return False
 
     def update(self, people: list[Person], t: float) -> list[dict]:
         events = []
@@ -628,6 +646,9 @@ class PersonTracker:
                 last = tr["reported"].get(item)
                 if votes >= self.min_votes and (last is None or t - last >= self.ttl):
                     tr["reported"][item] = t
+                    if self._reported_here(item, p.box, t):
+                        continue          # same worker back under a new track: already reported
+                    self.recent = [r for r in self.recent if t - r[2] < self.ttl] + [(item, tuple(p.box), t, best)]
                     events.append({"track": best, "missing": item, "label": LABELS[item],
                                    "votes": votes, "of": len(tr["history"]),
                                    "first_seen": round(tr["first"], 2), "time": round(t, 2),

@@ -16,7 +16,13 @@ Rebuilt on 2026-12-01 around the trained model `FINAL_NX_PPE_MODEL_PERFECT.onnx`
 
 Double-click `start.bat`, or run `.venv\Scripts\python.exe -I ppe_web.py --open`. It opens http://127.0.0.1:8020 (LPR uses 8000, Container ID 8010).
 
-- Drop, choose or paste photos, or click a sample photo.
+The Checker has the same three sources as the License Plate Reader:
+
+- **Photos**: drop, choose or paste photos, or click a sample photo.
+- **Video & webcam**: open a video file, or use this computer's camera (picker when there are several; warns if the picture stays black). The browser plays it and sends frames to the checker.
+- **Network camera**: paste an `rtsp://...` address (or the path of a video file on this PC). The checker reads the camera itself, marks the workers, and reconnects automatically if the signal drops (red "Camera signal lost" banner and alarm, green "Camera back" note).
+- Live sources raise an **alert** when a worker is missing an item in 3 of their last 6 checks; it is not repeated for 60 s, even if that worker leaves view and comes back at the same spot. Each alert is a Safety Log entry with a close-up. Camera passwords are never written to the log.
+- Shortcuts: `#video`, `#camera`, `#webcam` (starts the webcam: kiosk demos). Browsers only allow the webcam on `localhost` (or HTTPS).
 - Settings: which gear is required, how sure the checker must be per item, and the smallest worker size to judge. Saved to `ppe_config.json`.
 - The Safety Log is saved to `records/<day>.jsonl` with annotated pictures in `captures/<day>/`. Export CSV (opens in Excel) or JSON.
 
