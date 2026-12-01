@@ -11,6 +11,8 @@
   best checkpoint). Its *val* split is NEVER copied: it stays the untouched test set.
 - --add folders: images go to train/val by --val-share. Folders named like
   *holdout* / *test* are refused: holdout footage must not be trained on (playbook).
+- Folders made by tools/extract_frames.py have a SOURCES.csv: only frames of clips marked
+  "may train on (yes/no)" = yes are used (clips of unknown licence are test-only).
 - Pictures are hard-linked (no extra disk space) when possible.
 Writes data.yaml, SOURCES.md (attribution + counts) next to images/ and labels/.
 """
@@ -55,6 +57,19 @@ def link(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+def trainable_clips(folder: Path) -> set[str] | None:
+    """Clips marked "may train on: yes" in the SOURCES.csv of an extract_frames.py folder
+    (next to it or one level up); None when there is no SOURCES.csv."""
+    import csv
+    for p in (folder / "SOURCES.csv", folder.parent / "SOURCES.csv"):
+        if p.exists():
+            with open(p, encoding="utf-8-sig") as fh:
+                rows = list(csv.DictReader(fh))
+            col = next((c for c in (rows[0].keys() if rows else []) if c.lower().startswith("may train")), None)
+            return {r["clip"] for r in rows if col and str(r.get(col, "")).strip().lower() in ("yes", "y", "true")}
+    return None
+
+
 def add_source(folder: Path, split: str | None, out: Path, tag: str, val_share: float, rng: random.Random,
                counts: dict, force_split: str | None = None) -> None:
     names = read_yaml_names(folder)
@@ -64,6 +79,13 @@ def add_source(folder: Path, split: str | None, out: Path, tag: str, val_share: 
     pairs = find_pairs(folder, split)
     if not pairs:
         raise SystemExit(f"{folder}: no labelled pictures")
+    allowed = trainable_clips(folder)
+    if allowed is not None:
+        before = len(pairs)
+        pairs = [(i, l) for i, l in pairs if i.stem.split("__t")[0] in allowed]
+        print(f"{folder}: {len(pairs)} of {before} labelled pictures are from clips we may train on (SOURCES.csv)")
+        if not pairs:
+            raise SystemExit(f"{folder}: no clip is marked 'may train on: yes' in SOURCES.csv (unknown licence = test only)")
     rng.shuffle(pairs)
     n_val = 0 if force_split else max(1, round(len(pairs) * val_share))
     for i, (img, lbl) in enumerate(sorted(pairs[:n_val]) + sorted(pairs[n_val:])):
@@ -98,7 +120,7 @@ def main(argv=None):
         f = Path(f)
         if any(k in f.name.lower() for k in ("holdout", "test")):
             raise SystemExit(f"{f}: holdout/test folders must not be trained on (see the playbook)")
-        add_source(f, None, out, f.name, a.val_share, rng, counts)
+        add_source(f, None, out, f.parent.name if f.name == "tune" else f.name, a.val_share, rng, counts)
     (out / "data.yaml").write_text(
         f"path: {out.resolve().as_posix()}\ntrain: images/train\nval: images/val\nnames:\n"
         + "".join(f"  {i}: {n}\n" for i, n in enumerate(CLASSES)), encoding="utf-8")
