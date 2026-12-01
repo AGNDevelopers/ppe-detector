@@ -19,3 +19,6 @@ datasets/
 *.pt
 # Colab result zips (unpacked into models/ and outputs/train/)
 *_result.zip
+# Label Studio: its own environment and its data (projects, labels, login)
+.venv-label/
+.labelstudio/
