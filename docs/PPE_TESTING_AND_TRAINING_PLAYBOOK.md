@@ -179,9 +179,9 @@ Use this for every new site and every model or rule change. "Fails today" is fro
 | 2 | **Plain orange / yellow clothes, no stripes** | Drill | PPE model | Not counted as a vest | Unknown |
 | 3 | **White hard hat** (common in PH) | Drill; site | PPE model | Found like yellow hats | Found when upright; see #5 |
 | 4 | **White cap / towel / hood on the head** | Drill | PPE model | Not counted as a hat | Unknown |
-| 5 | **Bent-over, crouching, back to camera** | Drill; site | Retraining (pose variety) | Hat and vest found | **Yes**: Buliders sample, hat read as "gloves" |
-| 6 | **Far / small workers (wide CCTV)** | Site; Construction-PPE `source-*` | `zoom: people`; `min_person_px`; retraining at bigger `imgsz` | Hat AP ≥ gate | Partly: hat AP 24 % → 57 % with zoom |
-| 7 | **Groups standing close** | Site; drill | Person model; matching rules | One person box per worker | **Yes**: two workers in one box (Buliders) |
+| 5 | **Bent-over, crouching, back to camera** | Drill; site | Retraining (pose variety) | Hat and vest found | NX: **yes** (Buliders hat read as "gloves"). v1: fixed for that worker (0.95); a worker seen from directly above still missed |
+| 6 | **Far / small workers (wide CCTV)** | Site; Construction-PPE `source-*` | `zoom: people`; `min_person_px`; retraining at bigger `imgsz` | Hat AP ≥ gate | Partly: NX 24 % → 57 % with zoom; v1 73 % |
+| 7 | **Groups standing close** | Site; drill | Person model; matching rules | One person box per worker | NX: two workers in one box (Buliders). v1: Buliders fixed, but a leaning group (canteen sample) still gets boxes spanning two people → wrong "missing" |
 | 8 | **High overhead camera (looking down)** | Site | Body zones; retraining | Hats found, given to the right worker | Unknown: check `BODY_ZONES` |
 | 9 | **Strong noon sun, hard shadows, glare** | Site 11:00–14:00 | PPE model | No drop vs morning | Unknown |
 | 10 | **Rain, raincoats over the vest** | Site in the wet season | Labelling rule: vest under raincoat = not visible | "Can't tell" or missing, not OK | Unknown |
@@ -352,6 +352,27 @@ of these in the PR / handoff, with the `outputs\eval\...` folder names as eviden
 
 CCTV-style with `people` zoom ran 2.7 PPE passes per picture on average; close-ups 1.04.
 Hard hats under 10 px in the 640 px model view were found 0 of 80 times without zoom.
+
+**v1 (2026-12-01): first fine-tuned model** (`models/ppe_v1.onnx`, yolo26n, Construction-PPE
+train 720/80, 60 epochs, 640 px, Colab T4, 17.7 min). `tools\compare_models.py`,
+`outputs\compare\ppe_v1_20261201_143239\compare.md`:
+
+| Test set | Zoom | Hard hat | Vest | Glasses | Gloves | Boots | Person | s / picture |
+|---|---|---|---|---|---|---|---|---|
+| CCTV-style (59) | people | **73 %** (57) | **90 %** (63) | 2 % (3 labels) | 38 % | 46 % | **89 %** (76) | 0.37 (0.58) |
+| CCTV-style (59) | off | 68 % | 84 % | – | 40 % | 42 % | 89 % | 0.14 |
+| Close-up (141) | people | 98 % (98) | 97 % (98) | **94 %** (57) | **88 %** (47) | **92 %** (5) | 94 % (93) | 0.14 (0.37) |
+
+(Brackets = the NX model.) All automatic gate checks pass. v1 finds workers itself (no
+separate person model). **v1 needs its own thresholds**: tuned on the 80 checkpoint
+pictures (not the test sets) → Hard_Hat 0.35, Vest 0.30, Glasses 0.30, Gloves 0.45, Boots
+0.40, Person **0.35** (best F1 said 0.15; 0.35 cuts false workers 14 → 6 for recall 89 → 84 %,
+because a false worker becomes a false "missing gear"). With the NX model's 0.50 it gave
+9 "missing" verdicts on the 9 samples, most of them threshold cuts (vests at 0.40–0.43).
+With the tuned thresholds (`ppe_config_v1.json`): 5 "missing", of which 2 real (a worker
+with no vest the NX model had marked OK; a seated man in a dark jacket), 2 wrong in a crowded
+leaning group (person boxes spanning two people), 1 wrong top-down (green hat from above).
+The Buliders bent-over worker's white hat (the case that started this) is now found at 0.95.
 
 ---
 

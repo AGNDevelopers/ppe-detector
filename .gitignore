@@ -17,3 +17,5 @@ datasets/
 # Training environment (torch + ultralytics) and YOLO base weights (Ultralytics, AGPL-3.0)
 .venv-train/
 *.pt
+# Colab result zips (unpacked into models/ and outputs/train/)
+*_result.zip

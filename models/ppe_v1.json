@@ -1,0 +1,16 @@
+{
+ "name": "v1",
+ "data": "/content/ppe/datasets/ppe-train-v1/data.yaml",
+ "base": "models/base/yolo26n.pt",
+ "epochs": 60,
+ "imgsz": 640,
+ "batch": 16,
+ "fraction": 1.0,
+ "device": "0",
+ "ultralytics": "8.4.108",
+ "minutes": 17.7,
+ "run": "/content/ppe/outputs/train/v1",
+ "trained": "2026-12-01 06:23",
+ "sources": "# Training set sources\n\n- **cppe**: 720 train / 80 val pictures, 8883 boxes\n\nAttribution: Ultralytics Construction-PPE Dataset, Ultralytics team, November 2026, CC BY 4.0 (https://docs.ultralytics.com/datasets/detect/construction-ppe). Changes: class names remapped, negative and forklift classes dropped, train split re-split.\n\nTest sets NOT included: Construction-PPE val split (200), any *holdout* folders.\n",
+ "onnx": "/content/ppe/models/ppe_v1.onnx"
+}
