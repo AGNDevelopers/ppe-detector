@@ -6,8 +6,8 @@ Rebuilt on 2026-12-01 around the trained model `FINAL_NX_PPE_MODEL_PERFECT.onnx`
 
 ## How it works
 
-1. **Find the workers**: `models/human_v2_deployment.onnx` (our person detector, from the 1Rotary project).
-2. **Find the gear**: `models/FINAL_NX_PPE_MODEL_PERFECT.onnx` (7 classes: Boots, Ear_Muffs, Gloves, Hard_Hat, Reflective_Vest, Safety_Glasses, plus an umbrella class that never fires).
+1. **Find the workers and the gear**: `models/ppe_v1.onnx`, our fine-tuned model (2026-12-01): hard hat, hi-vis vest, safety glasses, gloves, boots and workers in one pass. On a PC without it, the app falls back to the original NX model `models/FINAL_NX_PPE_MODEL_PERFECT.onnx` plus the person detector `models/human_v2_deployment.onnx` (from 1Rotary).
+2. **Second look at small workers** (zoom, see below).
 3. **Match gear to each worker** by where it sits on the body: hats/glasses/ear muffs at the head, vest on the torso, gloves from shoulders down, boots at the feet.
 4. **Verdict per worker**: *OK* (all required gear seen), *missing gear*, or *can't tell* (too small, or the needed body part is outside the picture).
 5. **Video**: workers are tracked across frames; an alert fires only when the same item is missing in 3 of the last 6 checks, then stays quiet for 60 s per worker.
@@ -69,6 +69,6 @@ python -m venv .venv
 
 Offline: `pip install --no-index --find-links C:\AGN\LPR-Demo\offline\wheels -r requirements.txt`.
 
-Copy both `.onnx` files into `models/`. They are not in git.
+Copy the `.onnx` files into `models/` (`ppe_v1.onnx`, and the NX model + `human_v2_deployment.onnx` as fallback). They are not in git: keep a backup.
 
 Tests: `.venv\Scripts\python.exe -I -m unittest discover -s tests -t .`

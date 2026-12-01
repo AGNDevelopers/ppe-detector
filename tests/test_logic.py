@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from ppe_detect import (Det, Person, PersonTracker, assign_items, dedupe_people, judge, letterbox, merge_dets, zoom_regions,
-                        load_config, parse_classes, save_config, visible_parts, zone_mask)
+                        load_config, parse_classes, save_config, visible_parts, zone_mask, MODEL_SETTINGS, PPE_MODEL, ROOT)
 
 
 def person(x1, y1, x2, y2, s=0.8):
@@ -148,13 +148,32 @@ class Config(unittest.TestCase):
     def test_round_trip_and_defaults(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "c.json"
-            p.write_text(json.dumps({"required": ["Hard_Hat", "Nonsense"], "thresholds": {"Gloves": 0.7}}))
+            p.write_text(json.dumps({"required": ["Hard_Hat", "Nonsense"], "thresholds": {"Gloves": 0.7},
+                                     "ppe_model": "models/FINAL_NX_PPE_MODEL_PERFECT.onnx"}))
             cfg = load_config(p)
             self.assertEqual(cfg["required"], ["Hard_Hat"])
             self.assertEqual(cfg["thresholds"]["Gloves"], 0.7)
-            self.assertEqual(cfg["thresholds"]["Boots"], 0.5)
+            self.assertEqual(cfg["thresholds"]["Boots"], 0.5)          # NX model's own default
             save_config(cfg, p)
             self.assertEqual(load_config(p), cfg)
+
+    def test_model_settings_layering(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "c.json"
+            # the chosen model's own thresholds apply, the file's override them
+            p.write_text(json.dumps({"ppe_model": "models/ppe_v1.onnx", "thresholds": {"Gloves": 0.7}}))
+            cfg = load_config(p)
+            self.assertEqual(cfg["thresholds"]["Hard_Hat"], MODEL_SETTINGS["ppe_v1.onnx"]["thresholds"]["Hard_Hat"])
+            self.assertEqual(cfg["thresholds"]["Gloves"], 0.7)
+            self.assertEqual(cfg["person_threshold"], MODEL_SETTINGS["ppe_v1.onnx"]["person_threshold"])
+            # another model on the command line: the file's thresholds were for v1, so they are dropped
+            cfg = load_config(p, model="models/FINAL_NX_PPE_MODEL_PERFECT.onnx")
+            self.assertEqual(cfg["ppe_model"], "models/FINAL_NX_PPE_MODEL_PERFECT.onnx")
+            self.assertEqual(cfg["thresholds"]["Gloves"], 0.5)
+            self.assertEqual(cfg["person_threshold"], 0.45)
+            # no model in the file: the app default (v1 when present, else NX)
+            p.write_text("{}")
+            self.assertEqual(load_config(p)["ppe_model"], PPE_MODEL.relative_to(ROOT).as_posix())
 
 
 if __name__ == "__main__":

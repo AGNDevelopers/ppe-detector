@@ -44,7 +44,7 @@ only when the same item is missing in several recent checks.
 
 | Piece | What it is | What it decides | Where |
 |---|---|---|---|
-| **PPE model** | ONNX detector. Today: the NX model `FINAL_NX_PPE_MODEL_PERFECT.onnx` (640 px input, 6 items + an umbrella class). Fine-tuned models from §4.4 (`models/ppe_<name>.onnx`) also find workers (`Person` class). | Where each item is, with a confidence score | `ppe_detect.py`: `NXDetector`, `YOLODetector`, `load_detector` |
+| **PPE model** | ONNX detector. **Default since 2026-12-01: `models/ppe_v1.onnx`** (fine-tuned, §4.6; hard hat, vest, glasses, gloves, boots + `Person`, so it also finds the workers; no ear protection). Falls back to the NX model `FINAL_NX_PPE_MODEL_PERFECT.onnx` (6 items + an umbrella class, no workers) on a PC without v1. | Where each item is, with a confidence score | `ppe_detect.py`: `NXDetector`, `YOLODetector`, `load_detector` |
 | **Person model** | `models/human_v2_deployment.onnx` (our own, from 1Rotary). Not used when the PPE model has its own `Person` class. | Where the workers are | same |
 | **Zoom (second look)** | For workers that look small, the PPE model is run again on a zoomed crop around them (`zoom: people`, default). `tiles` = 4 zoomed quarters of the whole picture. | Finds gear the first pass was too coarse to see | `zoom_regions`, `merge_dets` |
 | **Matching rules** | Plain Python. Body zones as a share of the worker's box height: hats/glasses/ear muffs at the top 30 %, vest 12–80 %, gloves 15–100 %, boots 60–110 %. | Which worker wears which item | `BODY_ZONES`, `assign_items` |
@@ -61,12 +61,12 @@ only when the same item is missing in several recent checks.
 | Setting | Default | Meaning |
 |---|---|---|
 | `required` | Hard_Hat, Reflective_Vest | Items a worker must wear |
-| `thresholds` | 0.50 each | Minimum confidence to count an item as worn |
-| `person_threshold` | 0.45 | Minimum confidence to count a worker |
+| `thresholds` | v1: hat 0.35, vest 0.30, glasses 0.30, gloves 0.45, boots 0.40 (NX: 0.50 each) | Minimum confidence to count an item as worn |
+| `person_threshold` | v1: 0.35 (NX person model: 0.45) | Minimum confidence to count a worker |
 | `min_person_px` | 90 | Smaller workers (in the 640 px model view) are "can't tell" |
 | `zoom` | people | off / people / tiles |
 | `zoom_below_px`, `zoom_max_crops` | 200, 6 | Who counts as small; most zoomed crops per picture |
-| `ppe_model` | (NX model) | Which PPE model file to use |
+| `ppe_model` | `models/ppe_v1.onnx` | Which PPE model file to use. Each model brings its own default thresholds (`MODEL_SETTINGS` in `ppe_detect.py`); the settings file overrides them. Items the model can't detect are ignored in `required` (greyed out in Settings) |
 | `zone` | none | Only look inside this polygon (fractions of the picture) |
 
 ### Why "tuning" here means three different things
@@ -373,6 +373,10 @@ With the tuned thresholds (`ppe_config_v1.json`): 5 "missing", of which 2 real (
 with no vest the NX model had marked OK; a seated man in a dark jacket), 2 wrong in a crowded
 leaning group (person boxes spanning two people), 1 wrong top-down (green hat from above).
 The Buliders bent-over worker's white hat (the case that started this) is now found at 0.95.
+
+**v1 became the app default on 2026-12-01** (user decision). Its thresholds live in
+`MODEL_SETTINGS` in `ppe_detect.py`, so switching models switches thresholds too. From
+now on `tools\compare_models.py` compares against v1 by default (`--baseline` for others).
 
 ---
 

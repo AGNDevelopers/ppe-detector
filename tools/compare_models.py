@@ -1,7 +1,8 @@
 """Compare a new PPE model with the current one on the fixed test sets (playbook §4.5).
 
     .venv\\Scripts\\python.exe -I tools\\compare_models.py models\\ppe_v1.onnx
-        [--baseline models\\FINAL_NX_PPE_MODEL_PERFECT.onnx] [--zoom people]
+        [--baseline models\\FINAL_NX_PPE_MODEL_PERFECT.onnx]   (default: the app's current model, v1)
+        [--zoom people]
 
 Test sets (never trained on):
   datasets/_cppe_source        Construction-PPE val, CCTV-style pictures (59)
@@ -9,8 +10,8 @@ Test sets (never trained on):
   datasets/*/holdout           every site holdout folder that exists
 (The two _cppe_ folders are made from datasets/construction-ppe-raw if missing.)
 
-The baseline uses the separate person model (models/human_v2_deployment.onnx); a new
-model with its own Person class finds workers itself. Both run with the same --zoom.
+A model with its own Person class (v1 and later) finds workers itself; the NX model uses
+the separate person model (models/human_v2_deployment.onnx). Both run with the same --zoom.
 Writes outputs/compare/<model>_<time>/compare.md and prints it.
 """
 from __future__ import annotations

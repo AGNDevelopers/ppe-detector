@@ -32,7 +32,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from ppe_detect import (CONFIG_FILE, IMG_EXT, LABELS, PERSON_MODEL, PPE_MODEL, NXDetector, PPEChecker, load_detector,  # noqa: E402
+from ppe_detect import (CONFIG_FILE, IMG_EXT, LABELS, PERSON_MODEL, PPE_MODEL, NXDetector, PPEChecker, load_detector, model_path,  # noqa: E402
                         iou, load_config, save_config)
 
 FLOOR = 0.05            # the model's own score floor while evaluating: see everything it can find
@@ -339,16 +339,16 @@ def main(argv=None):
     ap.add_argument("--draw", action="store_true", help="save pictures of misses and false alarms")
     ap.add_argument("--split", help="Ultralytics layout: images/<split> + labels/<split>, e.g. val")
     ap.add_argument("--no-person", action="store_true", help="don't score the person model on Person labels")
-    ap.add_argument("--ppe-model", help="model to test (NX or tools/train_ppe.py export); default the NX model")
+    ap.add_argument("--ppe-model", help="model to test (NX or tools/train_ppe.py export); default: the app's model")
     ap.add_argument("--zoom", choices=["off", "people", "tiles"], default="off",
                     help="second zoomed look for small workers (default off = the raw model)")
     a = ap.parse_args(argv)
     folder = Path(a.folder)
     name = folder.name + (f"-{a.split}" if a.split else "")
     out = Path(a.out) if a.out else ROOT / "outputs" / "eval" / f"{name}_{time.strftime('%Y%m%d_%H%M%S')}"
-    cfg = load_config(a.config)
+    cfg = load_config(a.config, model=a.ppe_model)
     person = None if a.no_person or not PERSON_MODEL.exists() else NXDetector(PERSON_MODEL)
-    det = load_detector(Path(a.ppe_model) if a.ppe_model else PPE_MODEL)
+    det = load_detector(model_path(cfg["ppe_model"]))
     res = evaluate(folder, det=det, cfg=cfg, min_precision=a.min_precision, draw_dir=out / "pictures" if a.draw else None,
                    split=a.split, person_det=person, zoom=a.zoom)
     write_outputs(res, out)

@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 
 import ppe_web
-from ppe_detect import PERSON_MODEL, PPE_MODEL, PPEChecker, load_config
+from ppe_detect import NX_PPE_MODEL, PERSON_MODEL, PPEChecker, load_config
 
 SAMPLE = ppe_web.SAMPLES / "Buliders.jpg"
 
@@ -22,14 +22,15 @@ def free_port():
     return p
 
 
-@unittest.skipUnless(PPE_MODEL.exists() and PERSON_MODEL.exists(), "needs models/")
+@unittest.skipUnless(NX_PPE_MODEL.exists() and PERSON_MODEL.exists(), "needs models/")
 class Web(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp())
         ppe_web.DATA = cls.tmp
         ppe_web.CONFIG_PATH = cls.tmp / "cfg.json"
-        ppe_web.CHECKER = PPEChecker(load_config(ppe_web.CONFIG_PATH))
+        # pinned to the NX model: the assertions below are its known results
+        ppe_web.CHECKER = PPEChecker(load_config(ppe_web.CONFIG_PATH, model=NX_PPE_MODEL))
         port = free_port()
         cls.srv = ppe_web.Server(("127.0.0.1", port), ppe_web.Handler)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()

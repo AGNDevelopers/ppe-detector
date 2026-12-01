@@ -6,7 +6,7 @@ from pathlib import Path
 import cv2
 
 import eval as ev
-from ppe_detect import PPE_MODEL, ROOT, NXDetector, letterbox
+from ppe_detect import NX_PPE_MODEL, ROOT, NXDetector, letterbox
 
 SAMPLES = ROOT / "samples" / "commons"
 
@@ -60,12 +60,12 @@ class Maths(unittest.TestCase):
             self.assertEqual(len(got), 2)                 # unknown class 9 ignored
 
 
-@unittest.skipUnless(PPE_MODEL.exists() and SAMPLES.exists() and any(SAMPLES.glob("*.jpg")),
+@unittest.skipUnless(NX_PPE_MODEL.exists() and SAMPLES.exists() and any(SAMPLES.glob("*.jpg")),
                      "needs models/ and samples/commons/")
 class EndToEnd(unittest.TestCase):
     def test_model_scores_its_own_confident_boxes_as_labels(self):
         """Plumbing check: labels = the model's own >= 0.8 boxes -> those all match."""
-        det = NXDetector(PPE_MODEL)
+        det = NXDetector(NX_PPE_MODEL)
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             n = 0

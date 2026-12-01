@@ -157,7 +157,7 @@ def log_csv(rows: list[dict]) -> str:
 def public_config() -> dict:
     cfg = CHECKER.cfg
     return {"required": cfg["required"], "thresholds": cfg["thresholds"], "min_person_px": cfg["min_person_px"],
-            "zoom": cfg.get("zoom", "off"), "items": [{"id": k, "label": LABELS[k]} for k in ITEM_ORDER]}
+            "zoom": cfg.get("zoom", "off"), "model": CHECKER.model_name, "items": [{"id": k, "label": LABELS[k], "supported": k in CHECKER.supported_items()} for k in ITEM_ORDER]}
 
 
 def apply_config(body: dict) -> None:
@@ -226,7 +226,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(target)
         if path == "/api/health":
             return self.send_json({"ok": True, "ready": CHECKER is not None,
-                                   "people_model": CHECKER is not None and CHECKER.person is not None})
+                                   "people_model": CHECKER is not None and (CHECKER.person is not None or CHECKER.people_from_ppe),
+                                   "model": CHECKER.model_name if CHECKER else None})
         if path == "/api/config":
             return self.send_json(public_config())
         if path == "/api/samples":
@@ -322,7 +323,7 @@ def main(argv=None):
     print("Loading the models...", flush=True)
     t = time.time()
     CHECKER = PPEChecker(load_config(CONFIG_PATH))
-    print(f"PPE Check: {url}  (ready in {time.time() - t:.1f} s, Ctrl+C to stop)", flush=True)
+    print(f"PPE Check: {url}  (model {CHECKER.model_name}, ready in {time.time() - t:.1f} s, Ctrl+C to stop)", flush=True)
     if a.open:
         import webbrowser
         webbrowser.open(url)

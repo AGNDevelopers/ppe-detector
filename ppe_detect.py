@@ -31,8 +31,19 @@ import onnxruntime as ort
 
 ROOT = Path(__file__).resolve().parent
 MODELS = ROOT / "models"
-PPE_MODEL = MODELS / "FINAL_NX_PPE_MODEL_PERFECT.onnx"
+NX_PPE_MODEL = MODELS / "FINAL_NX_PPE_MODEL_PERFECT.onnx"   # the surviving NX model
+V1_PPE_MODEL = MODELS / "ppe_v1.onnx"                         # fine-tuned 2026-12-01 (playbook §4.6)
+# The app's default PPE model: v1, or the NX model on a PC that doesn't have v1 yet.
+PPE_MODEL = V1_PPE_MODEL if V1_PPE_MODEL.exists() else NX_PPE_MODEL
 PERSON_MODEL = MODELS / "human_v2_deployment.onnx"
+# Settings that belong to a model, by file name (each model's scores run differently).
+# v1: tuned on its 80 checkpoint pictures (not the test sets); person 0.35 rather than
+# the F1-best 0.15 because a false worker becomes a false "missing gear" alert.
+MODEL_SETTINGS = {
+    "ppe_v1.onnx": {"thresholds": {"Hard_Hat": 0.35, "Reflective_Vest": 0.30, "Safety_Glasses": 0.30,
+                                   "Gloves": 0.45, "Boots": 0.40}, "person_threshold": 0.35},
+    "FINAL_NX_PPE_MODEL_PERFECT.onnx": {"thresholds": {}, "person_threshold": 0.45},   # 0.50 defaults
+}
 CONFIG_FILE = ROOT / "ppe_config.json"
 PERSON_CLASS = "Person"   # fine-tuned models (tools/train_ppe.py) detect workers themselves
 
@@ -76,7 +87,7 @@ DEFAULT_CONFIG = {
     # "missing" at 67-87 px, correct verdicts from 94 px. Re-tune on site footage.
     "min_person_px": 90,
     "zone": None,               # optional polygon [[x, y], ...] as fractions 0-1 of the picture
-    "ppe_model": None,          # None = models/FINAL_NX_PPE_MODEL_PERFECT.onnx; or e.g. "models/ppe_v1.onnx"
+    "ppe_model": None,          # filled by load_config: models/ppe_v1.onnx (or the NX model if v1 is missing)
     # Second look, zoomed in, for small far-away workers (CCTV). The model finds
     # hard hats < 10 px in its 640 frame 0/80 times (Construction-PPE CCTV images).
     #   off     one pass (fastest)
@@ -97,16 +108,38 @@ COLORS = {  # BGR
 
 # ----------------------------------------------------------------------------- config
 
-def load_config(path: Path | str | None = None) -> dict:
+def model_path(p: Path | str) -> Path:
+    p = Path(p)
+    return p if p.is_absolute() else ROOT / p
+
+
+def load_config(path: Path | str | None = None, model: str | Path | None = None) -> dict:
+    """Built-in defaults <- the chosen model's own settings (MODEL_SETTINGS) <- the settings file.
+    model: use this PPE model instead of the file's / the default (--ppe-model); the file's
+    thresholds are then ignored, as they were set for another model."""
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))
     p = Path(path) if path else CONFIG_FILE
-    if p.exists():
-        user = json.loads(p.read_text(encoding="utf-8"))
-        for k, v in user.items():
-            if k == "thresholds" and isinstance(v, dict):
-                cfg["thresholds"].update({c: float(t) for c, t in v.items()})
-            elif k in cfg:
-                cfg[k] = v
+    user = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    if model is not None:
+        mp = Path(model)
+        user = {k: v for k, v in user.items() if k not in ("thresholds", "person_threshold")}
+        user["ppe_model"] = mp.relative_to(ROOT).as_posix() if mp.is_absolute() and ROOT in mp.parents else str(model)
+    model = user.get("ppe_model")
+    if not model:
+        model = PPE_MODEL.relative_to(ROOT).as_posix()
+        if PPE_MODEL == NX_PPE_MODEL and not V1_PPE_MODEL.exists():
+            print(f"Note: {V1_PPE_MODEL.relative_to(ROOT).as_posix()} not found; using the NX model. "
+                  "Copy ppe_v1.onnx into models/ to use the fine-tuned model.", file=sys.stderr)
+    cfg["ppe_model"] = model
+    ms = MODEL_SETTINGS.get(Path(model).name, {})
+    cfg["thresholds"].update(ms.get("thresholds", {}))
+    if "person_threshold" in ms:
+        cfg["person_threshold"] = ms["person_threshold"]
+    for k, v in user.items():
+        if k == "thresholds" and isinstance(v, dict):
+            cfg["thresholds"].update({c: float(t) for c, t in v.items()})
+        elif k in cfg and k != "ppe_model":
+            cfg[k] = v
     cfg["required"] = [r for r in cfg["required"] if r in BODY_ZONES]
     return cfg
 
@@ -328,9 +361,11 @@ class PPEChecker:
 
     def __init__(self, config: dict | None = None, ppe_model=None, person_model="auto"):
         self.cfg = config or load_config()
-        path = ppe_model or self.cfg.get("ppe_model") or PPE_MODEL
-        path = Path(path) if Path(path).is_absolute() else ROOT / path
+        path = model_path(ppe_model or self.cfg.get("ppe_model") or PPE_MODEL)
+        if not path.exists():
+            raise SystemExit(f"PPE model not found: {path}")
         self.ppe = load_detector(path)
+        self.model_name = path.name
         if person_model == "auto":
             person_model = None if PERSON_CLASS in self.ppe.classes.values() else PERSON_MODEL
             self.people_from_ppe = person_model is None
@@ -344,6 +379,7 @@ class PPEChecker:
         """A checker around already-loaded models (eval.py, tests)."""
         ck = cls.__new__(cls)
         ck.cfg, ck.ppe, ck.person, ck.people_from_ppe, ck._full = cfg, ppe, person, people_from_ppe, None
+        ck.model_name = getattr(ppe, "path", Path("?")).name
         return ck
 
     def _ppe_full(self, rgb: np.ndarray, floor: float):
@@ -356,6 +392,9 @@ class PPEChecker:
         rows = self.ppe.detect(lb, floor, mask)
         self._full = (rgb, floor, rows, r)
         return rows, r
+
+    def supported_items(self) -> set:
+        return set(self.ppe.classes.values()) & set(BODY_ZONES)
 
     def _all_floor(self) -> float:
         return min(list(self.cfg["thresholds"].values()) + [self.cfg["person_threshold"]])
@@ -404,6 +443,8 @@ class PPEChecker:
     def check(self, bgr: np.ndarray, required: list[str] | None = None) -> dict:
         cfg = self.cfg
         required = cfg["required"] if required is None else required
+        # an item this model can't detect would make every worker "missing" it
+        required = [r for r in required if r in self.supported_items()]
         h, w = bgr.shape[:2]
         t0 = time.perf_counter()
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
@@ -680,7 +721,7 @@ def main(argv=None):
     ap.add_argument("--ttl", type=float, default=60, help="video: seconds before the same person/item alerts again")
     a = ap.parse_args(argv)
 
-    cfg = load_config(a.config)
+    cfg = load_config(a.config, model=a.ppe_model)
     if a.conf is not None:
         cfg["thresholds"] = {k: a.conf for k in cfg["thresholds"]}
     if a.require is not None:

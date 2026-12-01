@@ -255,6 +255,7 @@
         <div class="save-row">
           <button class="btn primary" id="saveCfg" type="button"><i class="bi bi-check2"></i> Save settings</button>
           <span id="saveNote">Applies to the next photo checked.</span>
+          <span id="modelNote" style="margin-left:auto;color:var(--faint)"></span>
         </div>
       </section>
 
@@ -366,7 +367,10 @@
       ? `Checks each worker for: ${list(cfg.required)}` : "No gear is required: tick items in Settings";
     $("req").replaceChildren(...ITEMS.map((it) => {
       const l = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.value = it.id; cb.checked = cfg.required.includes(it.id);
-      l.append(cb, document.createTextNode(it.label)); return l;
+      if (it.supported === false) { cb.disabled = true; cb.checked = false; l.style.opacity = ".55"; l.title = "The current detection model can't see this item yet"; }
+      l.append(cb, document.createTextNode(it.label));
+      if (it.supported === false) l.append(el("small", "", "not in this model yet"));
+      return l;
     }));
     $("sliders").replaceChildren(...ITEMS.map((it) => {
       const row = el("div", "slider"); const inp = el("input"); const out = el("output");
@@ -378,6 +382,7 @@
     }));
     $("minPx").value = cfg.min_person_px; $("minPxOut").textContent = cfg.min_person_px + " px";
     $("zoom").value = cfg.zoom || "off";
+    $("modelNote").textContent = cfg.model ? `Detection model: ${cfg.model.replace(/\.onnx$/, "")}` : "";
   }
   $("minPx").addEventListener("input", () => { $("minPxOut").textContent = $("minPx").value + " px"; });
   async function loadConfig() {
