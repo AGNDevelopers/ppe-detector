@@ -49,7 +49,7 @@ The full process (footage, labelling rules, tuning vs holdout days, Philippine s
 
 ## Testing and tuning on your own footage
 
-1. Label site photos in YOLO format (Roboflow export works: `images/` + `labels/`, or pictures and `.txt` side by side). Put them in `datasets/<name>/`; that folder is gitignored, so client footage is never committed.
+1. Clips first? `.venv\Scripts\python.exe -I tools\extract_frames.py <clips folder> --out datasets\<name>-<yyyymm>` makes the frames (tune / holdout split by clip, the model's pre-labels to correct, `SOURCES.csv` to fill in with licences). Then label in YOLO format (Roboflow export works: `images/` + `labels/`, or pictures and `.txt` side by side). Put them in `datasets/<name>/`; that folder is gitignored, so client footage is never committed.
 2. `.venv\Scripts\python.exe -I eval.py datasets\<name> --draw` prints precision / recall / AP per item and the best threshold for each, and saves pictures of misses and false alarms.
 3. `... eval.py datasets\<name> --save` writes the tuned thresholds to `ppe_config.json`. Items with fewer than 20 labels are left alone. Use `--min-precision 0.9` to favour fewer false alarms.
 4. Re-check "Smallest worker" (`min_person_px`) on the client's camera angle.

@@ -125,9 +125,17 @@ each of these, and write down the clip time of each:
 
 ### 2.3 Turning footage into labelled pictures
 
-1. **Pull frames:** one frame every 2–5 s is plenty (neighbouring frames are near
-   copies). E.g. `ffmpeg -i clip.mp4 -vf fps=0.5 frames\<day>_%05d.jpg`. Keep the **date
-   in the file name**: it decides the tuning/holdout split.
+1. **Pull frames** with `tools\extract_frames.py`:
+   `.venv\Scripts\python.exe -I tools\extract_frames.py <folder of clips> --out datasets\<name>-<yyyymm>`
+   It takes one frame every 2 s, drops near-duplicates (per 6x8 block of the picture, so
+   small moving workers on a fixed camera count), drops frames without workers (keeps 15 %
+   of them as negatives), puts **whole clips** into `tune\` or `holdout\` (about 30 %;
+   `--holdout-clips` to choose), writes the model's guesses to `prelabels\` (to correct,
+   never to use as labels), a contact sheet per clip in `review\`, and `SOURCES.csv`.
+   Fill in `SOURCES.csv` (source, licence, **may train on**): `build_train_set.py` only
+   uses clips marked "yes". YouTube / vendor demo clips: "no" (test only). Clips with
+   another product's detection boxes burned in: never train on them. For your own
+   recordings over several days, run it once per day so days stay separate (§2.4).
 2. **Label** in YOLO format with a local tool: **CVAT** or **Label Studio** (both open
    source, run on our own machine). Only use a cloud tool (Roboflow) for client footage
    if the client has agreed in writing (§6).
