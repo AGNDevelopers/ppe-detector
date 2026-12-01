@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PPE Check</title>
+<link rel="stylesheet" href="/assets/icons/bootstrap-icons.min.css">
+<link rel="stylesheet" href="/assets/platform.css">
+<style>
+  .reader-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 20px; }
+  @media (max-width: 1100px) { .reader-grid { grid-template-columns: minmax(0, 1fr); } }
+  .stack { display: grid; gap: 20px; min-width: 0; }
+  .kpi.red b { color: var(--red-ink); }
+
+  .drop { border: 1.5px dashed rgba(255, 255, 255, .16); border-radius: 14px; padding: 26px 16px; text-align: center;
+    background: var(--inset); transition: border-color .15s, background .15s; }
+  .drop.over { border-color: var(--blue-ink); background: var(--blue-soft); }
+  .drop .bi-cloud-arrow-up { font-size: 30px; color: var(--blue-ink); display: block; margin-bottom: 6px; }
+  .drop strong { display: block; color: var(--text); font-size: 15px; font-weight: 600; }
+  .drop .hint { font-size: 12.5px; color: var(--muted); }
+  .drop .btns { margin-top: 14px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+  .samples-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0 8px; }
+  .samples { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+  .samples button { flex: none; width: 104px; height: 68px; padding: 0; border: 1px solid var(--line); border-radius: 10px;
+    background: #000 center/cover no-repeat; cursor: pointer; transition: border-color .15s; }
+  .samples button:hover { border-color: var(--blue-ink); }
+  .progress { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 13px; color: var(--muted); }
+  .bar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--blue-hi); transition: width .25s; }
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .15); border-top-color: var(--blue-ink);
+    animation: spin .8s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .stage { background: #000; border-radius: 12px; overflow: hidden; display: grid; place-items: center; min-height: 240px; border: 1px solid var(--line-soft); }
+  .stage img { display: block; max-width: 100%; max-height: 62vh; cursor: zoom-in; }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .meta .bi { margin-right: 4px; }
+  .workers { display: grid; gap: 8px; margin-top: 14px; }
+  .worker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-radius: 12px;
+    background: var(--inset); border: 1px solid var(--line); font-size: 13px; }
+  .worker.ok { border-color: var(--green-line); }
+  .worker.missing { border-color: rgba(239, 68, 68, .45); }
+  .worker.unclear { border-color: var(--amber-line); }
+  .worker .who { font-weight: 600; color: var(--text); min-width: 74px; }
+  .worker .why { flex-basis: 100%; color: var(--muted); font-size: 12.5px; }
+  .chip.bad { background: var(--red-soft); color: var(--red-ink); border-color: rgba(239, 68, 68, .4); }
+  .chip.dim { background: transparent; color: var(--muted); border-color: var(--line); font-weight: 500; }
+
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .feed { display: grid; gap: 8px; max-height: 640px; overflow-y: auto; padding-right: 2px; }
+  .item { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px;
+    border-radius: 12px; background: var(--inset); border: 1px solid var(--line-soft); border-left: 3px solid var(--green-ink); cursor: pointer; }
+  .item.violation { border-left-color: var(--red-ink); }
+  .item.unclear, .item.nobody { border-left-color: var(--amber-ink); }
+  .item img { width: 96px; height: 60px; object-fit: cover; border-radius: 8px; background: #000; display: block; }
+  .item .row1 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .item .sub { font-size: 11.5px; color: var(--faint); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .view-all { font-size: 13px; color: var(--blue-ink); background: none; border: 0; cursor: pointer; padding: 0; }
+  .view-all:hover { text-decoration: underline; }
+
+  table.log { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .log th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint);
+    padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .log td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  .log tr:hover td { background: rgba(255, 255, 255, .02); }
+  .log img { width: 110px; height: 66px; object-fit: cover; border-radius: 8px; background: #000; display: block; cursor: zoom-in; }
+  .log .file { color: var(--muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .log .time { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .table-wrap { overflow-x: auto; }
+  @media (max-width: 700px) { .log .col-photo, .log .col-pic { display: none; } }
+  .log-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+
+  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .req { display: grid; gap: 8px; }
+  .req label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--inset);
+    border: 1px solid var(--line-soft); cursor: pointer; font-size: 14px; color: var(--text); }
+  .req input { width: 18px; height: 18px; accent-color: #2563eb; }
+  .req small { margin-left: auto; color: var(--faint); font-size: 12px; }
+  .sliders { display: grid; gap: 14px; }
+  .slider { display: grid; grid-template-columns: 130px minmax(0, 1fr) 46px; gap: 10px; align-items: center; font-size: 13px; }
+  .slider input { width: 100%; accent-color: #2563eb; }
+  .slider output { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+  .help { font-size: 12.5px; color: var(--muted); margin: 0 0 14px; }
+  .save-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; font-size: 13px; color: var(--muted); }
+
+  .guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+  .legend { display: grid; gap: 12px; }
+  .legend div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: start; font-size: 13px; }
+  @media (max-width: 500px) { .legend div { grid-template-columns: minmax(0, 1fr); } }
+  .steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 13.5px; }
+  .steps b { color: var(--text); font-weight: 600; }
+
+  dialog { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
+  dialog::backdrop { background: rgba(2, 6, 23, .85); }
+  dialog img { max-width: 96vw; max-height: 92vh; display: block; border-radius: 12px; }
+</style>
+</head>
+<body>
+<div class="toast-wrap" id="toasts" aria-live="polite"></div>
+
+<div class="shell">
+  <aside class="rail">
+    <div class="rail-brand">
+      <div class="logo"><i class="bi bi-cone-striped"></i></div>
+      <div><b>PPE Check</b><small>Powered by Sentivise</small></div>
+    </div>
+    <div class="rail-label">Operations</div>
+    <nav aria-label="Pages">
+      <a class="nav-btn" href="#check" data-tab="check"><i class="bi bi-person-check"></i><span>Checker</span></a>
+      <a class="nav-btn" href="#log" data-tab="log"><i class="bi bi-journal-text"></i><span>Safety Log</span><span class="badge" id="navBadge" hidden></span></a>
+      <a class="nav-btn" href="#settings" data-tab="settings"><i class="bi bi-sliders"></i><span>Settings</span></a>
+      <a class="nav-btn" href="#guide" data-tab="guide"><i class="bi bi-question-circle"></i><span>How it works</span></a>
+    </nav>
+    <div class="rail-foot">
+      <span class="dot" id="railDot" style="color:#6b7280"></span><span>Checker engine</span><span class="state" id="railState">…</span>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="banner" id="offBanner" role="alert" hidden><i class="bi bi-exclamation-octagon-fill"></i><span>Cannot reach the checker. Start it again with start.bat.</span></div>
+    <header class="top">
+      <div>
+        <p class="eyebrow" id="eyebrow">Checker</p>
+        <h1>Safety Gear Check</h1>
+        <p class="when"><span id="liveDate">…</span> · <span id="liveClock">--:--:--</span></p>
+      </div>
+      <div class="top-actions">
+        <div class="pill">
+          <span class="live"><span class="k">Engine</span> <span id="pillEngine" class="live"><span class="dot"></span>…</span></span>
+          <span class="live" style="padding-left:12px;border-left:1px solid var(--line)"><span class="k">Today</span> <span id="pillToday" style="color:#e5e7eb">0 checked</span></span>
+        </div>
+        <a class="btn export" id="topExport" href="#"><i class="bi bi-download"></i> Export CSV</a>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- ============ Checker ============ -->
+      <section data-pane="check">
+        <p class="section-label">Today at a glance</p>
+        <div class="kpis">
+          <div class="kpi blue"><b id="kPeople">0</b><span>Workers checked</span></div>
+          <div class="kpi green"><b id="kOk">0</b><span>Fully equipped</span></div>
+          <div class="kpi red"><b id="kMissing">0</b><span>Missing gear</span></div>
+          <div class="kpi amber"><b id="kUnclear">0</b><span>Can't tell</span></div>
+        </div>
+
+        <div class="reader-grid">
+          <div class="stack">
+            <div class="card">
+              <div class="card-head">
+                <h2><span class="icon-tile"><i class="bi bi-images"></i></span><span>Add photos<br><span style="font-size:12px;font-weight:400;color:var(--muted)" id="reqLine">Checks each worker for the required gear</span></span></h2>
+              </div>
+              <div class="drop" id="drop">
+                <i class="bi bi-cloud-arrow-up"></i>
+                <strong>Drop photos here</strong>
+                <span class="hint">or paste with Ctrl+V · JPG, PNG, BMP or WebP · several at once is fine</span>
+                <div class="btns"><button class="btn primary" id="pick" type="button"><i class="bi bi-folder2-open"></i> Choose photos</button></div>
+                <input type="file" id="file" accept="image/*" multiple hidden>
+              </div>
+              <div id="sampleBlock" hidden>
+                <div class="samples-head">
+                  <span class="section-label" style="margin:0">Sample photos</span>
+                  <button class="btn ghost" id="runAll" type="button"><i class="bi bi-play-circle"></i> Check all samples</button>
+                </div>
+                <div class="samples" id="samples"></div>
+              </div>
+              <div class="progress" id="progress" hidden>
+                <span class="spin"></span><span id="progressText">Checking…</span><span class="bar"><i id="barFill"></i></span>
+                <button class="btn ghost" id="stop" type="button"><i class="bi bi-stop-circle"></i> Stop</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><h2><i class="bi bi-bounding-box"></i> Result</h2></div>
+              <div class="stage" id="stage"><div class="empty">The photo appears here with each worker marked: green = all gear, red = missing gear, amber = can't tell.</div></div>
+              <div class="meta" id="meta"></div>
+              <div class="workers" id="workers"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2><i class="bi bi-activity"></i> Recent Activity</h2>
+              <button class="view-all" type="button" data-goto="log">View all</button>
+            </div>
+            <div class="tools">
+              <div class="seg" id="feedSeg" role="group" aria-label="Show">
+                <button type="button" data-f="all" class="on">All</button>
+                <button type="button" data-f="violation">Missing gear</button>
+                <button type="button" data-f="ok">All OK</button>
+              </div>
+            </div>
+            <div class="feed" id="feed"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Safety Log ============ -->
+      <section data-pane="log" hidden>
+        <div class="card">
+          <div class="card-head">
+            <div><h2><i class="bi bi-journal-text"></i> Safety Log</h2><p>Every photo checked, saved on this computer per day.</p></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <a class="btn export" id="csv" href="#"><i class="bi bi-filetype-csv"></i> Export CSV</a>
+              <a class="btn" id="json" href="#"><i class="bi bi-filetype-json"></i> Export JSON</a>
+            </div>
+          </div>
+          <div class="tools">
+            <select class="field" id="day" aria-label="Day"></select>
+            <div class="seg" id="logSeg" role="group" aria-label="Show">
+              <button type="button" data-f="all" class="on">All</button>
+              <button type="button" data-f="violation">Missing gear</button>
+              <button type="button" data-f="ok">All OK</button>
+              <button type="button" data-f="unclear">Can't tell</button>
+            </div>
+            <div class="search"><i class="bi bi-search"></i><input class="field" id="logSearch" type="search" placeholder="Search photo name" aria-label="Search the log"></div>
+          </div>
+          <div class="table-wrap">
+            <table class="log">
+              <thead><tr><th class="col-pic">Picture</th><th>Result</th><th>Workers</th><th>What's missing</th><th>Time</th><th class="col-photo">Photo</th></tr></thead>
+              <tbody id="logBody"></tbody>
+            </table>
+          </div>
+          <div class="log-foot"><span id="logCount"></span></div>
+        </div>
+      </section>
+
+      <!-- ============ Settings ============ -->
+      <section data-pane="settings" hidden>
+        <div class="settings">
+          <div class="card">
+            <div class="card-head"><h2><i class="bi bi-shield-check"></i> Required gear</h2></div>
+            <p class="help">A worker is "missing gear" when any ticked item isn't seen on them. Boots only count when the feet are in the picture; head gear only when the head is.</p>
+            <div class="req" id="req"></div>
+            <div class="card-head" style="margin-top:22px"><h2><i class="bi bi-zoom-in"></i> Far-away workers</h2></div>
+            <p class="help">Small workers (far from the camera, wide CCTV views) get a second, zoomed-in look so their hard hat and vest can be found. On test CCTV pictures this more than doubled the hard hats found.</p>
+            <select class="field" id="zoom" aria-label="Zoom for far-away workers">
+              <option value="people">Zoom in on small workers (recommended)</option>
+              <option value="tiles">Zoom into the whole picture in 4 parts (slowest)</option>
+              <option value="off">Off (fastest, misses small gear)</option>
+            </select>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2><i class="bi bi-sliders"></i> Sensitivity</h2></div>
+            <p class="help">How sure the checker must be before it counts an item as worn. Lower = finds more gear but may "see" gear that isn't there; higher = fewer mistakes but may miss real gear (more "missing" alerts). Best set from labelled site photos with eval.py.</p>
+            <div class="sliders" id="sliders"></div>
+            <div class="slider" style="margin-top:18px">
+              <span>Smallest worker</span>
+              <input type="range" id="minPx" min="40" max="200" step="5" aria-label="Smallest worker to judge">
+              <output id="minPxOut"></output>
+            </div>
+            <p class="help" style="margin-top:6px">Workers smaller than this (pixels tall, as the checker sees them) are "can't tell": their gear is too small to judge.</p>
+          </div>
+        </div>
+        <div class="save-row">
+          <button class="btn primary" id="saveCfg" type="button"><i class="bi bi-check2"></i> Save settings</button>
+          <span id="saveNote">Applies to the next photo checked.</span>
+        </div>
+      </section>
+
+      <!-- ============ How it works ============ -->
+      <section data-pane="guide" hidden>
+        <div class="guide">
+          <div class="card">
+            <div class="card-head"><h2><i class="bi bi-patch-check"></i> What the results mean</h2></div>
+            <div class="legend">
+              <div><span><span class="chip good"><i class="bi bi-check-circle"></i> All OK</span></span><span>Every required item was seen on the worker.</span></div>
+              <div><span><span class="chip bad"><i class="bi bi-x-octagon"></i> Missing gear</span></span><span>A required item wasn't seen on a worker whose body part was clearly in view. Check the photo: gear can be hidden by pose or other objects.</span></div>
+              <div><span><span class="chip warn"><i class="bi bi-question-circle"></i> Can't tell</span></span><span>The worker is too small or far away, or the part of the body that needs the gear is out of the picture.</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2><i class="bi bi-diagram-3"></i> How a photo is checked</h2></div>
+            <ol class="steps">
+              <li><b>Find the workers</b> in the photo.</li>
+              <li><b>Find the safety gear</b>: hard hats, hi-vis vests, safety glasses, ear protection, gloves, boots.</li>
+              <li><b>Match gear to each worker</b> by where it sits: hats near the head, vests on the body, boots at the feet.</li>
+              <li><b>Compare with the required list</b> in Settings.</li>
+            </ol>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2><i class="bi bi-camera"></i> Tips for good results</h2></div>
+            <ol class="steps">
+              <li>Workers should fill at least about a sixth of the picture's height.</li>
+              <li>Cameras at head height or slightly above work best; straight down is hard.</li>
+              <li>Night and back-lit scenes are harder: expect more "can't tell".</li>
+            </ol>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<dialog id="zoom"><img id="zoomImg" alt="Photo with workers marked, full size"></dialog>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, "0");
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const TITLES = { check: "Checker", log: "Safety Log", settings: "Settings", guide: "How it works" };
+  let LABELS = {}, ITEMS = [], cfg = null;
+  let logRows = [], todayRows = [], viewDay = today(), queue = [], busy = false, stopRequested = false;
+  let feedFilter = "all", logFilter = "all";
+
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function icon(name) { const i = el("i", "bi bi-" + name); i.setAttribute("aria-hidden", "true"); return i; }
+  function chip(kind, ic, text) { const c = el("span", "chip " + kind); if (ic) c.append(icon(ic)); c.append(document.createTextNode((ic ? " " : "") + text)); return c; }
+  function toast(msg) { const t = el("div", "toast", msg); $("toasts").append(t); setTimeout(() => t.remove(), 6000); }
+  const timeOf = (r) => new Date(r.epoch * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const lower = (k) => (LABELS[k] || k).toLowerCase();
+  const list = (ks) => ks.map(lower).join(", ");
+  function zoom(src) { $("zoomImg").src = src; $("zoom").showModal(); }
+
+  const RESULT = {
+    violation: ["bad", "x-octagon", "Missing gear"], ok: ["good", "check-circle", "All OK"],
+    unclear: ["warn", "question-circle", "Can't tell"], nobody: ["dim", "person-slash", "Nobody found"],
+  };
+  const resultChip = (r) => chip(...RESULT[r.result]);
+  const gapText = (r) => Object.entries(r.gaps || {}).map(([k, n]) => (n > 1 ? `${n}× ` : "") + `no ${lower(k)}`).join(", ");
+
+  // ---- tabs ----
+  function showTab(name) {
+    if (!TITLES[name]) name = "check";
+    document.querySelectorAll("[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== name; });
+    document.querySelectorAll(".nav-btn").forEach((b) => {
+      const on = b.dataset.tab === name;
+      b.classList.toggle("active", on);
+      if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    });
+    $("eyebrow").textContent = TITLES[name];
+    if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  }
+  window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+  document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.goto)));
+  showTab(location.hash.slice(1));
+
+  // ---- clock + health ----
+  function tick() {
+    const d = new Date();
+    $("liveDate").textContent = d.toLocaleDateString([], { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+    $("liveClock").textContent = d.toLocaleTimeString();
+  }
+  tick(); setInterval(tick, 1000);
+  function setEngine(state) {
+    const map = { on: ["ok-text", "Online"], start: ["warn-text", "Starting"], off: ["bad-text", "Offline"] };
+    const [cls, text] = map[state];
+    const p = $("pillEngine");
+    p.className = "live " + cls;
+    p.replaceChildren(el("span", "dot"), document.createTextNode(text));
+    $("railDot").style.color = state === "on" ? "#34d399" : state === "start" ? "#fbbf24" : "#f87171";
+    $("railState").textContent = text;
+    $("railState").className = "state " + cls;
+    $("offBanner").hidden = state !== "off";
+  }
+  async function ping() {
+    try { const j = await (await fetch("/api/health", { cache: "no-store" })).json(); setEngine(j.ready ? "on" : "start"); }
+    catch { setEngine("off"); }
+  }
+  ping(); setInterval(ping, 5000);
+
+  // ---- settings ----
+  function renderSettings() {
+    $("reqLine").textContent = cfg.required.length
+      ? `Checks each worker for: ${list(cfg.required)}` : "No gear is required: tick items in Settings";
+    $("req").replaceChildren(...ITEMS.map((it) => {
+      const l = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.value = it.id; cb.checked = cfg.required.includes(it.id);
+      l.append(cb, document.createTextNode(it.label)); return l;
+    }));
+    $("sliders").replaceChildren(...ITEMS.map((it) => {
+      const row = el("div", "slider"); const inp = el("input"); const out = el("output");
+      inp.type = "range"; inp.min = "0.10"; inp.max = "0.95"; inp.step = "0.05"; inp.dataset.item = it.id;
+      inp.value = cfg.thresholds[it.id]; inp.setAttribute("aria-label", `${it.label} sensitivity`);
+      out.textContent = Math.round(inp.value * 100) + "%";
+      inp.addEventListener("input", () => { out.textContent = Math.round(inp.value * 100) + "%"; });
+      row.append(el("span", "", it.label), inp, out); return row;
+    }));
+    $("minPx").value = cfg.min_person_px; $("minPxOut").textContent = cfg.min_person_px + " px";
+    $("zoom").value = cfg.zoom || "off";
+  }
+  $("minPx").addEventListener("input", () => { $("minPxOut").textContent = $("minPx").value + " px"; });
+  async function loadConfig() {
+    const j = await (await fetch("/api/config", { cache: "no-store" })).json();
+    cfg = j; ITEMS = j.items; LABELS = Object.fromEntries(j.items.map((i) => [i.id, i.label]));
+    renderSettings();
+  }
+  $("saveCfg").addEventListener("click", async () => {
+    const body = {
+      required: [...$("req").querySelectorAll("input:checked")].map((i) => i.value),
+      thresholds: Object.fromEntries([...$("sliders").querySelectorAll("input")].map((i) => [i.dataset.item, +i.value])),
+      min_person_px: +$("minPx").value,
+      zoom: $("zoom").value,
+    };
+    try {
+      const r = await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error);
+      cfg = j; renderSettings();
+      $("saveNote").textContent = `Saved at ${new Date().toLocaleTimeString()}. Applies to the next photo checked.`;
+    } catch (e) { toast("Couldn't save settings: " + e.message); }
+  });
+
+  // ---- checking ----
+  function enqueue(items) { if (!items.length) return; queue.push(...items); if (!busy) run(); }
+  async function run() {
+    busy = true; stopRequested = false;
+    let done = 0;
+    $("progress").hidden = false;
+    while (queue.length && !stopRequested) {
+      const item = queue.shift();
+      const all = done + queue.length + 1;
+      $("progressText").textContent = all > 1 ? `Checking ${done + 1} of ${all}…` : "Checking…";
+      $("barFill").style.width = `${Math.round(100 * done / all)}%`;
+      try {
+        const blob = item.blob || await (await fetch(item.url)).blob();
+        const r = await fetch("/api/check?name=" + encodeURIComponent(item.name), {
+          method: "POST", body: blob, headers: { "Content-Type": "application/octet-stream" } });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || "The checker couldn't check that photo.");
+        showResult(j);
+        const { annotated, ms, size, ...entry } = j;
+        todayRows = [entry, ...todayRows];
+        if (viewDay === today()) logRows = todayRows;
+        renderAll();
+      } catch (e) {
+        toast(`${item.name}: ${e.message === "Failed to fetch" ? "the checker isn't running. Start it again and retry." : e.message}`);
+      }
+      done++;
+    }
+    queue = [];
+    $("progress").hidden = true;
+    busy = false;
+  }
+  function showResult(j) {
+    const img = el("img"); img.src = j.annotated; img.alt = `${j.file} with workers marked`;
+    img.addEventListener("click", () => zoom(j.annotated));
+    $("stage").replaceChildren(img);
+    const m = (ic, t) => { const s = el("span"); s.append(icon(ic), document.createTextNode(t)); return s; };
+    $("meta").replaceChildren(m("file-earmark-image", j.file), m("aspect-ratio", `${j.size[0]}×${j.size[1]}`), m("stopwatch", `${(j.ms / 1000).toFixed(1)} s`));
+    const box = $("workers"); box.replaceChildren();
+    if (!j.workers.length) { box.append(el("div", "empty", "No workers found in this photo.")); return; }
+    j.workers.forEach((w, i) => {
+      const row = el("div", "worker " + w.status);
+      row.append(el("span", "who", `Worker ${i + 1}`));
+      if (w.status === "ok") row.append(chip("good", "check-circle", "All required gear"));
+      if (w.status === "missing") w.missing.forEach((k) => row.append(chip("bad", "x-octagon", "No " + lower(k))));
+      if (w.status === "unclear") row.append(chip("warn", "question-circle", "Can't tell"));
+      w.wearing.forEach((k) => row.append(chip("dim", null, LABELS[k] || k)));
+      if (w.status === "unclear") row.append(el("div", "why", w.unseen.length
+        ? `Can't see where the ${list(w.unseen)} would be (out of the picture).`
+        : "Too small or far away to judge the gear."));
+      box.append(row);
+    });
+  }
+
+  // ---- inputs ----
+  $("pick").addEventListener("click", () => $("file").click());
+  $("file").addEventListener("change", (ev) => { enqueue([...ev.target.files].map((f) => ({ name: f.name, blob: f }))); ev.target.value = ""; });
+  const drop = $("drop");
+  ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => {
+    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
+    if (!files.length) return toast("Those files aren't pictures.");
+    enqueue(files.map((f) => ({ name: f.name, blob: f })));
+  });
+  document.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+    if (files.length) { showTab("check"); enqueue(files.map((f, i) => ({ name: f.name && f.name !== "image.png" ? f.name : `pasted-${Date.now()}-${i}.png`, blob: f }))); }
+  });
+  $("stop").addEventListener("click", () => { stopRequested = true; $("progressText").textContent = "Stopping after this photo…"; });
+  $("zoom").addEventListener("click", () => $("zoom").close());
+
+  let samples = [];
+  fetch("/api/samples").then((r) => r.json()).then((j) => {
+    samples = j.samples || [];
+    if (!samples.length) return;
+    $("sampleBlock").hidden = false;
+    for (const name of samples) {
+      const b = el("button"); b.type = "button"; b.title = `Check ${name}`;
+      b.setAttribute("aria-label", `Check sample photo ${name}`);
+      b.style.backgroundImage = `url("/api/sample/${encodeURIComponent(name)}")`;
+      b.addEventListener("click", () => enqueue([{ name, url: `/api/sample/${encodeURIComponent(name)}` }]));
+      $("samples").append(b);
+    }
+  }).catch(() => {});
+  $("runAll").addEventListener("click", () => enqueue(samples.map((name) => ({ name, url: `/api/sample/${encodeURIComponent(name)}` }))));
+
+  // ---- log ----
+  async function fetchDay(day) { return (await fetch(`/api/log?day=${encodeURIComponent(day)}`, { cache: "no-store" })).json(); }
+  async function loadToday() {
+    try { const j = await fetchDay(today()); todayRows = j.entries || []; fillDays(j.days); } catch { todayRows = []; }
+  }
+  function fillDays(days) {
+    const l = days.includes(today()) ? days : [today(), ...days];
+    $("day").replaceChildren(...l.map((d) => { const o = el("option", "", d === today() ? `Today (${d})` : d); o.value = d; o.selected = d === viewDay; return o; }));
+  }
+  async function loadLog(day) {
+    viewDay = day;
+    if (day === today()) { logRows = todayRows; renderAll(); return; }
+    try { logRows = (await fetchDay(day)).entries || []; } catch { logRows = []; toast("Couldn't load the log: is the checker running?"); }
+    renderAll();
+  }
+  const pass = (r, f) => f === "all" || r.result === f || (f === "unclear" && r.result === "nobody");
+
+  function renderAll() {
+    const sum = (k) => todayRows.reduce((a, r) => a + (r[k] || 0), 0);
+    $("kPeople").textContent = sum("people");
+    $("kOk").textContent = sum("ok");
+    $("kMissing").textContent = sum("missing");
+    $("kUnclear").textContent = sum("unclear");
+    $("pillToday").textContent = `${todayRows.length} checked`;
+    const viol = todayRows.filter((r) => r.result === "violation").length;
+    $("navBadge").hidden = !viol; $("navBadge").textContent = viol;
+    $("topExport").href = `/api/log/export?day=${today()}&format=csv`;
+
+    const feed = $("feed"); feed.replaceChildren();
+    const fr = todayRows.filter((r) => pass(r, feedFilter)).slice(0, 40);
+    if (!fr.length) feed.append(el("div", "empty", todayRows.length ? "Nothing matches this filter." : "Nothing checked yet today."));
+    for (const r of fr) {
+      const it = el("div", "item " + r.result);
+      const im = el("img"); im.src = r.picture; im.alt = `Checked photo ${r.file}`; im.loading = "lazy";
+      const body = el("div"); const row1 = el("div", "row1");
+      row1.append(resultChip(r));
+      if (r.people) row1.append(el("span", "sub", `${r.people} worker${r.people > 1 ? "s" : ""}`));
+      body.append(row1, el("div", "sub", (gapText(r) ? gapText(r) + " · " : "") + `${timeOf(r)} · ${r.file}`));
+      it.append(im, body);
+      it.addEventListener("click", () => zoom(r.picture));
+      feed.append(it);
+    }
+
+    const q = $("logSearch").value.trim().toLowerCase();
+    const rows = logRows.filter((r) => pass(r, logFilter) && (!q || r.file.toLowerCase().includes(q)));
+    const tb = $("logBody"); tb.replaceChildren();
+    if (!rows.length) {
+      const tr = el("tr"); const td = el("td", "empty", logRows.length ? "Nothing matches." : "Nothing checked on this day.");
+      td.colSpan = 6; tr.append(td); tb.append(tr);
+    }
+    for (const r of rows.slice(0, 500)) {
+      const tr = el("tr");
+      const pic = el("td", "col-pic"); const im = el("img"); im.src = r.picture; im.alt = `Checked photo ${r.file}`; im.loading = "lazy";
+      im.addEventListener("click", () => zoom(r.picture)); pic.append(im);
+      const st = el("td"); st.append(resultChip(r));
+      const wk = el("td", "", r.people ? `${r.ok} of ${r.people} OK` + (r.unclear ? ` · ${r.unclear} can't tell` : "") : "-");
+      tr.append(pic, st, wk, el("td", "", gapText(r) || "-"), el("td", "time", timeOf(r)), el("td", "file col-photo", r.file));
+      tb.append(tr);
+    }
+    $("logCount").textContent = rows.length ? `${rows.length} of ${logRows.length} on ${viewDay === today() ? "today" : viewDay}` + (rows.length > 500 ? " (first 500 shown; export for all)" : "") : "";
+    $("csv").href = `/api/log/export?day=${viewDay}&format=csv`;
+    $("json").href = `/api/log/export?day=${viewDay}&format=json`;
+  }
+  function segInit(id, set) {
+    $(id).addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-f]"); if (!b) return;
+      $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      set(b.dataset.f); renderAll();
+    });
+  }
+  segInit("feedSeg", (f) => { feedFilter = f; });
+  segInit("logSeg", (f) => { logFilter = f; });
+  $("logSearch").addEventListener("input", renderAll);
+  $("day").addEventListener("change", (e) => loadLog(e.target.value));
+
+  loadConfig().catch(() => toast("Couldn't load settings: is the checker running?"))
+    .then(loadToday).then(() => loadLog(today()));
+})();
+</script>
+</body>
+</html>

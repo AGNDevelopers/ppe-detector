@@ -1,0 +1,336 @@
+"""PPE Check web app (local, standard library HTTP server, no extra installs).
+
+    .venv\\Scripts\\python.exe -I ppe_web.py [--port 8020] [--open] [--data DIR]
+
+Pages:   /            the checker (web/app.html)
+API:     GET  /api/health
+         GET  /api/samples                    sample photos (samples/commons)
+         GET  /api/sample/<name>.jpg
+         POST /api/check?name=<file name>     body = image bytes -> result + annotated picture
+         GET  /api/config                     required items, thresholds, item names
+         POST /api/config                     JSON {required, thresholds, min_person_px, zoom} (saved to ppe_config.json)
+         GET  /api/log?day=YYYY-MM-DD         checks of a day (newest first)
+         GET  /api/log/export?day=..&format=csv|json
+         GET  /captures/<day>/<id>.jpg        annotated picture of a logged check
+
+Each check is appended to records/<day>.jsonl and its annotated picture saved to
+captures/<day>/<id>.jpg. Binds to localhost by default.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import csv
+import io
+import json
+import re
+import socket
+import sys
+import threading
+import time
+import uuid
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import cv2
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from ppe_detect import CONFIG_FILE, ITEM_ORDER, LABELS, PPEChecker, draw, load_config, save_config  # noqa: E402
+
+WEB = ROOT / "web"
+SAMPLES = ROOT / "samples" / "commons"
+DATA = ROOT
+CONFIG_PATH = CONFIG_FILE
+MAX_UPLOAD = 25 * 1024 * 1024
+MAX_SIDE = 2560
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ID_RE = re.compile(r"^[0-9a-f]{12}$")
+SAMPLE_RE = re.compile(r"^[A-Za-z0-9_\- ]{1,80}\.jpe?g$")
+CTYPES = {".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".html": "text/html; charset=utf-8",
+          ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8"}
+
+CHECKER: PPEChecker | None = None
+CHECK_LOCK = threading.Lock()
+LOG_LOCK = threading.Lock()
+
+
+def records_dir() -> Path:
+    return DATA / "records"
+
+
+def captures_dir() -> Path:
+    return DATA / "captures"
+
+
+def encode_jpg(img, quality=85) -> bytes:
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    return buf.tobytes() if ok else b""
+
+
+def shrink(img, side):
+    s = side / max(img.shape[:2])
+    return cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s < 1 else img
+
+
+def check_picture(data: bytes, name: str) -> dict:
+    img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError("That file isn't a picture we can open (use JPG, PNG, BMP or WebP).")
+    img = shrink(img, MAX_SIDE)
+    with CHECK_LOCK:
+        res = CHECKER.check(img)
+    annotated = draw(img, res)
+    now = datetime.now().astimezone()
+    day = now.strftime("%Y-%m-%d")
+    rid = uuid.uuid4().hex[:12]
+    (captures_dir() / day).mkdir(parents=True, exist_ok=True)
+    (captures_dir() / day / f"{rid}.jpg").write_bytes(encode_jpg(shrink(annotated, 960), 80))
+    c = res["counts"]
+    workers = [{"x": round(p.box[0]), "status": p.status, "missing": p.missing, "unseen": p.unseen,
+                "wearing": sorted(p.items, key=ITEM_ORDER.index)} for p in res["people"]]
+    gaps = {}
+    for p in res["people"]:
+        for m in p.missing:
+            gaps[m] = gaps.get(m, 0) + 1
+    entry = {
+        "id": rid, "day": day, "time": now.isoformat(timespec="seconds"), "epoch": round(now.timestamp(), 3),
+        "file": name, "people": c["people"], "ok": c["ok"], "missing": c["missing"], "unclear": c["unclear"],
+        "result": "violation" if c["missing"] else ("ok" if c["ok"] else ("unclear" if c["people"] else "nobody")),
+        "gaps": {k: gaps[k] for k in ITEM_ORDER if k in gaps},
+        "required": res["required"], "workers": workers,
+        "items": sorted({d.cls for d in res["items"]}, key=lambda k: ITEM_ORDER.index(k) if k in ITEM_ORDER else 99),
+        "picture": f"/captures/{day}/{rid}.jpg",
+    }
+    records_dir().mkdir(parents=True, exist_ok=True)
+    with LOG_LOCK, open(records_dir() / f"{day}.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return {**entry, "ms": res["ms"]["total"], "size": [img.shape[1], img.shape[0]],
+            "annotated": "data:image/jpeg;base64," + base64.b64encode(encode_jpg(annotated, 80)).decode()}
+
+
+def read_log(day: str) -> list[dict]:
+    p = records_dir() / f"{day}.jsonl"
+    if not p.exists():
+        return []
+    with LOG_LOCK:
+        lines = p.read_text(encoding="utf-8").splitlines()
+    out = []
+    for line in lines:
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    out.reverse()
+    return out
+
+
+def log_days() -> list[str]:
+    if not records_dir().exists():
+        return []
+    return sorted((p.stem for p in records_dir().glob("*.jsonl") if DAY_RE.match(p.stem)), reverse=True)
+
+
+def csv_cell(v) -> str:
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
+RESULT_TEXT = {"violation": "Missing gear", "ok": "All OK", "unclear": "Can't tell", "nobody": "Nobody found"}
+
+
+def log_csv(rows: list[dict]) -> str:
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["time", "photo", "result", "people", "ok", "missing gear", "can't tell", "what is missing", "required"])
+    for r in rows:
+        gaps = "; ".join(f"{LABELS[k]} x{v}" for k, v in r.get("gaps", {}).items())
+        w.writerow([csv_cell(x) for x in (r["time"], r["file"], RESULT_TEXT.get(r["result"], r["result"]),
+                                           r["people"], r["ok"], r["missing"], r["unclear"], gaps,
+                                           ", ".join(LABELS[k] for k in r.get("required", [])))])
+    return "﻿" + buf.getvalue()
+
+
+def public_config() -> dict:
+    cfg = CHECKER.cfg
+    return {"required": cfg["required"], "thresholds": cfg["thresholds"], "min_person_px": cfg["min_person_px"],
+            "zoom": cfg.get("zoom", "off"), "items": [{"id": k, "label": LABELS[k]} for k in ITEM_ORDER]}
+
+
+def apply_config(body: dict) -> None:
+    cfg = json.loads(json.dumps(CHECKER.cfg))
+    if "required" in body:
+        if not isinstance(body["required"], list):
+            raise ValueError("required must be a list")
+        cfg["required"] = [r for r in ITEM_ORDER if r in body["required"]]
+    if "thresholds" in body:
+        for k, v in dict(body["thresholds"]).items():
+            if k in cfg["thresholds"]:
+                v = float(v)
+                if not 0.05 <= v <= 0.99:
+                    raise ValueError("thresholds must be between 0.05 and 0.99")
+                cfg["thresholds"][k] = round(v, 2)
+    if "min_person_px" in body:
+        v = int(body["min_person_px"])
+        if not 20 <= v <= 400:
+            raise ValueError("min_person_px must be between 20 and 400")
+        cfg["min_person_px"] = v
+    if "zoom" in body:
+        if body["zoom"] not in ("off", "people", "tiles"):
+            raise ValueError("zoom must be off, people or tiles")
+        cfg["zoom"] = body["zoom"]
+    with CHECK_LOCK:
+        CHECKER.cfg = cfg
+    save_config(cfg, CONFIG_PATH)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        if args and str(args[1]).startswith(("4", "5")):
+            super().log_message(fmt, *args)
+
+    def send_bytes(self, body: bytes, ctype: str, code=200, extra=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_json(self, obj, code=200):
+        self.send_bytes(json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", code)
+
+    def send_file(self, path: Path):
+        if not path.is_file():
+            return self.send_json({"error": "not found"}, 404)
+        self.send_bytes(path.read_bytes(), CTYPES.get(path.suffix.lower(), "application/octet-stream"))
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = {k: v[-1] for k, v in parse_qs(u.query).items()}
+        path = u.path
+        if path in ("/", "/index.html", "/app"):
+            return self.send_file(WEB / "app.html")
+        if path.startswith("/assets/"):
+            target = (WEB / path[len("/assets/"):]).resolve()
+            if WEB.resolve() not in target.parents or target.suffix.lower() not in CTYPES:
+                return self.send_json({"error": "not found"}, 404)
+            return self.send_file(target)
+        if path == "/api/health":
+            return self.send_json({"ok": True, "ready": CHECKER is not None,
+                                   "people_model": CHECKER is not None and CHECKER.person is not None})
+        if path == "/api/config":
+            return self.send_json(public_config())
+        if path == "/api/samples":
+            names = sorted(p.name for p in SAMPLES.glob("*.jpg")) if SAMPLES.exists() else []
+            return self.send_json({"samples": names})
+        m = re.match(r"^/api/sample/([^/]+)$", path)
+        if m:
+            name = m.group(1).replace("%20", " ")
+            if not SAMPLE_RE.match(name):
+                return self.send_json({"error": "not found"}, 404)
+            return self.send_file(SAMPLES / name)
+        m = re.match(r"^/captures/([^/]+)/([^/]+)\.jpg$", path)
+        if m:
+            day, rid = m.groups()
+            if not (DAY_RE.match(day) and ID_RE.match(rid)):
+                return self.send_json({"error": "not found"}, 404)
+            return self.send_file(captures_dir() / day / f"{rid}.jpg")
+        if path in ("/api/log", "/api/log/export"):
+            day = q.get("day") or datetime.now().strftime("%Y-%m-%d")
+            if not DAY_RE.match(day):
+                return self.send_json({"error": "bad day"}, 400)
+            rows = read_log(day)
+            if path == "/api/log":
+                return self.send_json({"day": day, "days": log_days(), "entries": rows})
+            fmt = q.get("format", "csv")
+            if fmt == "json":
+                body, ctype = json.dumps(rows, ensure_ascii=False, indent=1).encode("utf-8"), "application/json; charset=utf-8"
+            else:
+                body, ctype, fmt = log_csv(rows).encode("utf-8"), "text/csv; charset=utf-8", "csv"
+            return self.send_bytes(body, ctype, extra={"Content-Disposition": f'attachment; filename="ppe_{day}.{fmt}"'})
+        return self.send_json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        origin = self.headers.get("Origin")
+        if origin and origin != f"http://{self.headers.get('Host', '')}":
+            return self.send_json({"error": "forbidden"}, 403)
+        n = int(self.headers.get("Content-Length") or 0)
+        if u.path == "/api/config":
+            if "application/json" not in (self.headers.get("Content-Type") or ""):
+                return self.send_json({"error": "JSON only"}, 415)
+            if not 0 < n <= 64 * 1024:
+                return self.send_json({"error": "bad body"}, 400)
+            try:
+                apply_config(json.loads(self.rfile.read(n)))
+            except (ValueError, TypeError, json.JSONDecodeError) as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json(public_config())
+        if u.path != "/api/check":
+            return self.send_json({"error": "not found"}, 404)
+        if n <= 0:
+            return self.send_json({"error": "No picture received."}, 400)
+        if n > MAX_UPLOAD:
+            return self.send_json({"error": "That picture is too large (max 25 MB)."}, 413)
+        data = self.rfile.read(n)
+        q = {k: v[-1] for k, v in parse_qs(u.query).items()}
+        name = re.sub(r"[\r\n\"<>]", "", q.get("name", "photo"))[:120] or "photo"
+        try:
+            return self.send_json(check_picture(data, name))
+        except ValueError as e:
+            return self.send_json({"error": str(e)}, 400)
+
+
+class Server(ThreadingHTTPServer):
+    """Claims the port exclusively (Windows SO_REUSEADDR would let a second copy share it)."""
+    allow_reuse_address = False
+    daemon_threads = True
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def main(argv=None):
+    global CHECKER, DATA, CONFIG_PATH
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to serve the local network")
+    ap.add_argument("--port", type=int, default=8020)
+    ap.add_argument("--open", action="store_true", help="open the page in the browser once ready")
+    ap.add_argument("--data", help="folder for records/ and captures/ (default: next to this file)")
+    ap.add_argument("--config", help=f"settings file (default {CONFIG_FILE.name})")
+    a = ap.parse_args(argv)
+    if a.data:
+        DATA = Path(a.data)
+    if a.config:
+        CONFIG_PATH = Path(a.config)
+    url = f"http://{'127.0.0.1' if a.host == '0.0.0.0' else a.host}:{a.port}"
+    try:
+        srv = Server((a.host, a.port), Handler)
+    except OSError:
+        sys.exit(f"Port {a.port} is already in use: PPE Check may already be running at {url}")
+    print("Loading the models...", flush=True)
+    t = time.time()
+    CHECKER = PPEChecker(load_config(CONFIG_PATH))
+    print(f"PPE Check: {url}  (ready in {time.time() - t:.1f} s, Ctrl+C to stop)", flush=True)
+    if a.open:
+        import webbrowser
+        webbrowser.open(url)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

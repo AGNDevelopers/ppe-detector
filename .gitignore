@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+outputs/
+records/
+captures/
+# Local settings (thresholds tuned on site data, required gear)
+ppe_config.json
+ppe_config.tmp
+# Models: 12 MB each, team-owned. Not committed (avoid pushing binaries by
+# accident); BACK THEM UP separately - losing them is how this repo was rebuilt.
+*.onnx
+# Downloaded test photos (Wikimedia Commons, CC licences): kept local.
+# SOURCES.csv lists where each came from.
+samples/commons/*.jpg
+# Labelled datasets for eval.py (client footage: never commit)
+datasets/
+# Training environment (torch + ultralytics) and YOLO base weights (Ultralytics, AGPL-3.0)
+.venv-train/
+*.pt

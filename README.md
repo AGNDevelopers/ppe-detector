@@ -1,0 +1,74 @@
+# PPE Check
+
+Checks workers in photos and video for safety gear (hard hat, hi-vis vest, safety glasses, ear protection, gloves, boots) and reports who is missing what. Runs on CPU, offline, with plain ONNX Runtime (no NX AI Manager needed).
+
+Rebuilt on 2026-12-01 around the trained model `FINAL_NX_PPE_MODEL_PERFECT.onnx` after the original repo was lost.
+
+## How it works
+
+1. **Find the workers**: `models/human_v2_deployment.onnx` (our person detector, from the 1Rotary project).
+2. **Find the gear**: `models/FINAL_NX_PPE_MODEL_PERFECT.onnx` (7 classes: Boots, Ear_Muffs, Gloves, Hard_Hat, Reflective_Vest, Safety_Glasses, plus an umbrella class that never fires).
+3. **Match gear to each worker** by where it sits on the body: hats/glasses/ear muffs at the head, vest on the torso, gloves from shoulders down, boots at the feet.
+4. **Verdict per worker**: *OK* (all required gear seen), *missing gear*, or *can't tell* (too small, or the needed body part is outside the picture).
+5. **Video**: workers are tracked across frames; an alert fires only when the same item is missing in 3 of the last 6 checks, then stays quiet for 60 s per worker.
+
+## Web app
+
+Double-click `start.bat`, or run `.venv\Scripts\python.exe -I ppe_web.py --open`. It opens http://127.0.0.1:8020 (LPR uses 8000, Container ID 8010).
+
+- Drop, choose or paste photos, or click a sample photo.
+- Settings: which gear is required, how sure the checker must be per item, and the smallest worker size to judge. Saved to `ppe_config.json`.
+- The Safety Log is saved to `records/<day>.jsonl` with annotated pictures in `captures/<day>/`. Export CSV (opens in Excel) or JSON.
+
+## Command line
+
+```
+.venv\Scripts\python.exe -I ppe_detect.py photo.jpg --out outputs\annotated
+.venv\Scripts\python.exe -I ppe_detect.py samples\commons --json
+.venv\Scripts\python.exe -I ppe_detect.py site.mp4 --events events.jsonl --out outputs\site_checked.mp4
+.venv\Scripts\python.exe -I ppe_detect.py rtsp://user:pass@camera/stream --every 3 --show
+.venv\Scripts\python.exe -I ppe_detect.py 0 --show                         # webcam
+    --require Hard_Hat,Reflective_Vest,Boots    which gear is required
+    --conf 0.4                                 one threshold for every item
+    --no-person                                items only, no worker check
+```
+
+## Far-away workers (zoom)
+
+Small workers in wide CCTV views get a second, zoomed-in look (`zoom: people`, the default; Settings → "Far-away workers"). On Construction-PPE's CCTV-style test pictures this raised hard hats found from 24% to 57% (AP50) and vests from 30% to 63%, at about 2.7 model passes per picture. Close-up pictures are unaffected.
+
+## Testing, tuning and training
+
+The full process (footage, labelling rules, tuning vs holdout days, Philippine stress tests, training, merge gate, roles) is in [docs/PPE_TESTING_AND_TRAINING_PLAYBOOK.md](docs/PPE_TESTING_AND_TRAINING_PLAYBOOK.md). Short version:
+
+## Testing and tuning on your own footage
+
+1. Label site photos in YOLO format (Roboflow export works: `images/` + `labels/`, or pictures and `.txt` side by side). Put them in `datasets/<name>/`; that folder is gitignored, so client footage is never committed.
+2. `.venv\Scripts\python.exe -I eval.py datasets\<name> --draw` prints precision / recall / AP per item and the best threshold for each, and saves pictures of misses and false alarms.
+3. `... eval.py datasets\<name> --save` writes the tuned thresholds to `ppe_config.json`. Items with fewer than 20 labels are left alone. Use `--min-precision 0.9` to favour fewer false alarms.
+4. Re-check "Smallest worker" (`min_person_px`) on the client's camera angle.
+
+Thresholds can only move the trade-off. If an item's AP is low, retrain:
+
+```
+.venv\Scripts\python.exe -I tools\build_train_set.py --out datasets\ppe-train-v2 --add datasets\<site>\tune
+.venv-train\Scripts\python.exe tools\train_ppe.py --data datasets\ppe-train-v2\data.yaml --name v2 --device 0
+.venv\Scripts\python.exe -I eval.py datasets\_cppe_source --ppe-model models\ppe_v2.onnx --zoom people
+```
+
+Training needs `.venv-train` (`pip install torch==2.13.0 torchvision==0.28.0 ultralytics==8.4.108 onnx onnxslim`) and, realistically, a GPU (Colab works).
+
+## Setup on a new PC
+
+Python 3.11, then:
+
+```
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+```
+
+Offline: `pip install --no-index --find-links C:\AGN\LPR-Demo\offline\wheels -r requirements.txt`.
+
+Copy both `.onnx` files into `models/`. They are not in git.
+
+Tests: `.venv\Scripts\python.exe -I -m unittest discover -s tests -t .`

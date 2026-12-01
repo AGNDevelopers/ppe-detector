@@ -1,0 +1,161 @@
+"""Pure logic: no models needed."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from ppe_detect import (Det, Person, PersonTracker, assign_items, dedupe_people, judge, letterbox, merge_dets, zoom_regions,
+                        load_config, parse_classes, save_config, visible_parts, zone_mask)
+
+
+def person(x1, y1, x2, y2, s=0.8):
+    return Person((x1, y1, x2, y2), s)
+
+
+class Geometry(unittest.TestCase):
+    def test_parse_classes(self):
+        name = "bboxes-format:xyxysc;0:Boots;1:Ear_Muffs;3:Hard_Hat"
+        self.assertEqual(parse_classes(name), {0: "Boots", 1: "Ear_Muffs", 3: "Hard_Hat"})
+
+    def test_letterbox_keeps_aspect_and_pads_bottom_right(self):
+        img = np.zeros((300, 600, 3), np.uint8)
+        out, r = letterbox(img, 640)
+        self.assertEqual(out.shape, (640, 640, 3))
+        self.assertAlmostEqual(r, 640 / 600)
+        self.assertEqual(int(out[639, 0, 0]), 114)   # padding below the picture
+        self.assertEqual(int(out[0, 0, 0]), 0)
+
+    def test_zone_mask_in_model_space(self):
+        m = zone_mask([[0, 0], [0.5, 0], [0.5, 1], [0, 1]], 1280, 640, 640, 0.5)
+        self.assertTrue(m[100, 100])
+        self.assertFalse(m[100, 400])     # right half of the picture
+        self.assertFalse(m[400, 100])     # letterbox padding below the picture
+
+    def test_visible_parts(self):
+        self.assertEqual(visible_parts((10, 10, 50, 100), 200, 200), {"head", "body", "feet"})
+        self.assertEqual(visible_parts((10, 0, 50, 200), 200, 200), {"body"})
+
+
+class Zoom(unittest.TestCase):
+    def test_people_mode_only_small_workers(self):
+        # 1920 px wide picture -> model scale 1/3; 300 px tall = 100 px for the model (small)
+        small, big = (100, 100, 200, 400), (1000, 100, 1400, 1000)
+        regs = zoom_regions("people", 1920, 1080, [small, big], 640, below_px=200)
+        self.assertEqual(len(regs), 1)
+        x0, y0, x1, y1 = regs[0]
+        self.assertTrue(x0 <= 100 and y0 <= 100 and x1 >= 200 and y1 >= 400)
+        self.assertEqual(zoom_regions("off", 1920, 1080, [small], 640), [])
+        self.assertEqual(len(zoom_regions("tiles", 1920, 1080, [], 640)), 4)
+
+    def test_people_mode_merges_neighbours_and_caps(self):
+        group = [(100 + 30 * i, 100, 160 + 30 * i, 300) for i in range(3)]
+        self.assertEqual(len(zoom_regions("people", 1920, 1080, group, 640)), 1)
+        spread = [(100 + 250 * i, 100, 160 + 250 * i, 300) for i in range(7)]
+        self.assertEqual(len(zoom_regions("people", 1920, 1080, spread, 640, max_crops=6)), 6)
+
+    def test_merge_dets(self):
+        dets = [Det("Hard_Hat", 0.9, (0, 0, 20, 20)), Det("Hard_Hat", 0.6, (1, 1, 21, 21)),   # duplicate
+                Det("Hard_Hat", 0.5, (0, 0, 10, 20)),                                           # cut-off part
+                Det("Reflective_Vest", 0.7, (0, 0, 20, 20)),                                    # other class
+                Det("Hard_Hat", 0.8, (100, 0, 120, 20))]
+        self.assertEqual([(d.cls, d.score) for d in merge_dets(dets)],
+                         [("Hard_Hat", 0.9), ("Hard_Hat", 0.8), ("Reflective_Vest", 0.7)])
+
+
+class Assignment(unittest.TestCase):
+    def test_items_go_to_the_right_body_part(self):
+        a, b = person(0, 100, 100, 400), person(300, 100, 400, 400)
+        items = [Det("Hard_Hat", 0.9, (20, 90, 80, 130)),         # a's head
+                 Det("Reflective_Vest", 0.8, (310, 180, 390, 280)),  # b's torso
+                 Det("Boots", 0.7, (20, 370, 80, 400)),            # a's feet
+                 Det("Hard_Hat", 0.6, (40, 330, 70, 360))]         # a hat lying at a's feet
+        loose = assign_items([a, b], items)
+        self.assertEqual(set(a.items), {"Hard_Hat", "Boots"})
+        self.assertEqual(a.items["Hard_Hat"].score, 0.9)
+        self.assertEqual(set(b.items), {"Reflective_Vest"})
+        self.assertEqual([d.cls for d in loose], ["Hard_Hat"])
+
+    def test_overlapping_people_hat_goes_to_nearest_head(self):
+        front, back = person(100, 150, 200, 450), person(150, 100, 250, 400)
+        hat = Det("Hard_Hat", 0.9, (185, 90, 225, 120))   # above the back person's centre
+        assign_items([front, back], [hat])
+        self.assertIn("Hard_Hat", back.items)
+        self.assertNotIn("Hard_Hat", front.items)
+
+    def test_dedupe_people(self):
+        ps = dedupe_people([person(0, 0, 100, 300, 0.9), person(2, 3, 101, 298, 0.6), person(300, 0, 400, 300)])
+        self.assertEqual(len(ps), 2)
+
+
+class Judging(unittest.TestCase):
+    REQ = ["Hard_Hat", "Reflective_Vest", "Boots"]
+
+    def test_ok_and_missing(self):
+        p = person(100, 100, 200, 400)
+        p.items = {"Hard_Hat": None, "Reflective_Vest": None, "Boots": None}
+        judge(p, self.REQ, 1000, 1000, 90)
+        self.assertEqual(p.status, "ok")
+        p.items = {"Reflective_Vest": None, "Boots": None}
+        judge(p, self.REQ, 1000, 1000, 90)
+        self.assertEqual((p.status, p.missing), ("missing", ["Hard_Hat"]))
+
+    def test_feet_out_of_picture_is_not_missing_boots(self):
+        p = person(100, 100, 200, 1000)
+        p.items = {"Hard_Hat": None, "Reflective_Vest": None}
+        judge(p, self.REQ, 1000, 1000, 90)
+        self.assertEqual((p.status, p.missing, p.unseen), ("unclear", [], ["Boots"]))
+
+    def test_too_small_measured_in_model_frame(self):
+        p = person(100, 100, 150, 260)       # 160 px tall in a 1920 px picture
+        judge(p, ["Hard_Hat"], 1920, 1080, 90, scale=640 / 1920)   # = 53 px for the model
+        self.assertEqual(p.status, "unclear")
+        judge(p, ["Hard_Hat"], 1920, 1080, 90, scale=1.0)
+        self.assertEqual(p.status, "missing")
+
+
+class Tracking(unittest.TestCase):
+    def frame(self, missing, x=100):
+        p = person(x, 100, x + 100, 400)
+        p.status = "missing" if missing else "ok"
+        p.missing = list(missing)
+        return [p]
+
+    def test_one_event_after_votes_then_quiet(self):
+        tr = PersonTracker(window=6, min_votes=3, ttl=60)
+        evs = []
+        for i in range(10):
+            evs += tr.update(self.frame(["Hard_Hat"], x=100 + i * 5), i * 0.5)
+        self.assertEqual(len(evs), 1)
+        self.assertEqual((evs[0]["missing"], evs[0]["votes"]), ("Hard_Hat", 3))
+
+    def test_flicker_below_votes_does_not_alert(self):
+        tr = PersonTracker(window=6, min_votes=3)
+        evs = []
+        for i, m in enumerate([["Hard_Hat"], [], [], ["Hard_Hat"], [], []]):
+            evs += tr.update(self.frame(m), i * 0.5)
+        self.assertEqual(evs, [])
+
+    def test_track_expires(self):
+        tr = PersonTracker(max_age=1.0)
+        tr.update(self.frame([]), 0)
+        tr.update(self.frame([], x=600), 5)
+        self.assertEqual(len(tr.tracks), 1)
+
+
+class Config(unittest.TestCase):
+    def test_round_trip_and_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "c.json"
+            p.write_text(json.dumps({"required": ["Hard_Hat", "Nonsense"], "thresholds": {"Gloves": 0.7}}))
+            cfg = load_config(p)
+            self.assertEqual(cfg["required"], ["Hard_Hat"])
+            self.assertEqual(cfg["thresholds"]["Gloves"], 0.7)
+            self.assertEqual(cfg["thresholds"]["Boots"], 0.5)
+            save_config(cfg, p)
+            self.assertEqual(load_config(p), cfg)
+
+
+if __name__ == "__main__":
+    unittest.main()
