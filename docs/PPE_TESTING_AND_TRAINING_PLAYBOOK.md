@@ -280,9 +280,8 @@ the client has agreed (§6).**
 .venv-train\Scripts\python.exe tools\train_ppe.py --data datasets\ppe-train-v2\data.yaml --name v2 `
     --base models\base\yolo26n.pt --epochs 60 --imgsz 640 --device 0
 
-# 3. Compare with the current model on the SAME test pictures (§4.5):
-.venv\Scripts\python.exe -I eval.py datasets\_cppe_source --ppe-model models\ppe_v2.onnx --zoom people
-.venv\Scripts\python.exe -I eval.py datasets\<site>\holdout --ppe-model models\ppe_v2.onnx --zoom people
+# 3. Compare with the current model on the SAME test pictures and check the gate (§4.5):
+.venv\Scripts\python.exe -I tools\compare_models.py models\ppe_v2.onnx
 ```
 
 `train_ppe.py` writes `outputs\train\<name>\` (training curves, `weights\best.pt`),
@@ -290,10 +289,23 @@ the client has agreed (§6).**
 keep it with the model). To use the model in the app: `"ppe_model": "models/ppe_v2.onnx"`
 in `ppe_config.json`, or `ppe_detect.py --ppe-model models\ppe_v2.onnx`.
 
-**Colab, in short:** zip `datasets\ppe-train-v2`, `tools\`, `models\base\`; upload; in a
-GPU notebook `pip install ultralytics==8.4.108`, fix the `path:` line in `data.yaml` to
-the unzipped folder, run step 2 with `--device 0`, download `models\ppe_v2.onnx` and
-`models\ppe_v2.json`.
+**On Google Colab (free GPU), step by step:**
+
+1. Pack: `.venv\Scripts\python.exe -I tools\pack_for_colab.py datasets\ppe-train-v2`
+   → `outputs\colab\ppe-train-v2.zip` (pictures shrunk to 1280 px; ~270 MB for v1).
+   It refuses training sets with client footage unless you pass `--client-ok` (§6).
+2. Put the zip in Google Drive, e.g. `MyDrive/ppe/ppe-train-v2.zip`.
+3. Open `tools\colab_train.ipynb` in Colab (File → Upload notebook), **Runtime → Change
+   runtime type → T4 GPU**, set `NAME`, `DRIVE_ZIP`, `BASE`, `EPOCHS`, `IMGSZ` in cell 1,
+   and run all cells. It trains, shows the curves, and downloads
+   `ppe_<NAME>_result.zip` (also copied to `MyDrive/ppe/results/`).
+4. Unzip the result **into `C:\AGN\PPE`** (adds `models\ppe_<NAME>.onnx`, `.json` and
+   `outputs\train\<NAME>\`).
+5. Compare and check the gate:
+   `.venv\Scripts\python.exe -I tools\compare_models.py models\ppe_<NAME>.onnx`
+   → `outputs\compare\<model>_<time>\compare.md`: AP50 per item for the current and the
+   new model on the CCTV-style, close-up and every site holdout set, plus PASS/FAIL for
+   the §4.5 items it can check. Attach it to the handoff.
 
 **Tips:**
 

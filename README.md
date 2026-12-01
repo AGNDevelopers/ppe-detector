@@ -56,7 +56,7 @@ Thresholds can only move the trade-off. If an item's AP is low, retrain:
 .venv\Scripts\python.exe -I eval.py datasets\_cppe_source --ppe-model models\ppe_v2.onnx --zoom people
 ```
 
-Training needs `.venv-train` (`pip install torch==2.13.0 torchvision==0.28.0 ultralytics==8.4.108 onnx onnxslim`) and, realistically, a GPU (Colab works).
+Training needs `.venv-train` (`pip install torch==2.13.0 torchvision==0.28.0 ultralytics==8.4.108 onnx onnxslim`) and, realistically, a GPU. **Google Colab:** `tools\pack_for_colab.py datasets\ppe-train-v1` → put the zip in Google Drive → run `tools\colab_train.ipynb` on a T4 GPU → unzip the result into this folder → `tools\compare_models.py models\ppe_v1.onnx`. Details: playbook §4.4.
 
 ## Setup on a new PC
 
