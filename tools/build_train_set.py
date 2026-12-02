@@ -13,6 +13,7 @@
   *holdout* / *test* are refused: holdout footage must not be trained on (playbook).
 - Folders made by tools/extract_frames.py have a SOURCES.csv: only frames of clips marked
   "may train on (yes/no)" = yes are used (clips of unknown licence are test-only).
+- An ATTRIBUTION.txt in an --add folder (CC BY sources) is copied into SOURCES.md.
 - Pictures are hard-linked (no extra disk space) when possible.
 Writes data.yaml, SOURCES.md (attribution + counts) next to images/ and labels/.
 """
@@ -116,11 +117,14 @@ def main(argv=None):
     counts: dict = {}
     if not a.no_cppe:
         add_source(Path(a.cppe), "train", out, "cppe", a.val_share, rng, counts)
+    credits = []
     for f in a.add:
         f = Path(f)
         if any(k in f.name.lower() for k in ("holdout", "test")):
             raise SystemExit(f"{f}: holdout/test folders must not be trained on (see the playbook)")
         add_source(f, None, out, f.parent.name if f.name == "tune" else f.name, a.val_share, rng, counts)
+        if (f / "ATTRIBUTION.txt").exists():  # CC BY sources: credit travels with the training set
+            credits.append((f / "ATTRIBUTION.txt").read_text(encoding="utf-8").strip())
     (out / "data.yaml").write_text(
         f"path: {out.resolve().as_posix()}\ntrain: images/train\nval: images/val\nnames:\n"
         + "".join(f"  {i}: {n}\n" for i, n in enumerate(CLASSES)), encoding="utf-8")
@@ -129,6 +133,8 @@ def main(argv=None):
         lines.append(f"- **{tag}**: {c['train']} train / {c['val']} val pictures, {c['boxes']} boxes")
     if not a.no_cppe:
         lines += ["", "Attribution: " + CPPE_ATTRIBUTION]
+    for c in credits:
+        lines += ["", "Attribution: " + c]
     lines += ["", "Test sets NOT included: Construction-PPE val split (200), any *holdout* folders."]
     (out / "SOURCES.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))

@@ -11,7 +11,7 @@ and give it this zip (upload, or put it in Google Drive). See the playbook §4.4
 - The zip unpacks to the same layout as this project (datasets/, tools/, models/base/),
   so tools/train_ppe.py runs unchanged; the notebook fixes the `path:` in data.yaml.
 - Refuses folders named *holdout* / *test* (they must never be trained on).
-- ONLY public data (e.g. Construction-PPE) may go to Colab without asking. A training
+- ONLY public data (Construction-PPE, CHVG, SHEL5K: PUBLIC_SOURCES) may go to Colab without asking. A training
   set that contains client footage needs the client's written OK first (playbook §6):
   pass --client-ok to confirm you have it.
 """
@@ -26,6 +26,10 @@ import cv2
 
 ROOT = Path(__file__).resolve().parent.parent
 IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
+
+# Openly licensed datasets (CC BY 4.0, attribution in ATTRIBUTION.txt): fine to upload to Colab.
+PUBLIC_SOURCES = {"cppe", "chvg", "chvg-review", "shel5k", "shel5k-review"}
 
 
 def main(argv=None):
@@ -44,7 +48,7 @@ def main(argv=None):
         sys.exit(f"{ds}: no data.yaml (build it with tools/build_train_set.py)")
     sources = (ds / "SOURCES.md").read_text(encoding="utf-8") if (ds / "SOURCES.md").exists() else ""
     tags = [ln.split("**")[1] for ln in sources.splitlines() if ln.startswith("- **")]
-    non_public = [t for t in tags if t != "cppe"]
+    non_public = [t for t in tags if t not in PUBLIC_SOURCES]
     if non_public and not a.client_ok:
         sys.exit(f"This training set contains non-public sources {non_public}. Client footage may only go to "
                  "Colab with the client's written OK (playbook §6). Re-run with --client-ok once you have it.")
