@@ -7,7 +7,7 @@
 Test sets (never trained on):
   datasets/_cppe_source        Construction-PPE val, CCTV-style pictures (59)
   datasets/_cppe_ultralytics   Construction-PPE val, close-up pictures (141)
-  datasets/*/holdout           every site holdout folder that exists
+  datasets/*/tune, */holdout   site / clip frames a person labelled (skipped until labelled)
 (The two _cppe_ folders are made from datasets/construction-ppe-raw if missing.)
 
 A model with its own Person class (v1 and later) finds workers itself; the NX model uses
@@ -61,8 +61,13 @@ def test_sets() -> list[tuple[str, Path]]:
         p = ROOT / "datasets" / sub
         if p.is_dir():
             sets.append((name, p))
-    for h in sorted((ROOT / "datasets").glob("*/holdout")):
-        sets.append((f"Holdout {h.parent.name}", h))
+    # Site / clip frames labelled by a person (Label Studio export -> labels/). Folders not labelled
+    # yet are skipped. tune = where thresholds are picked: fair for comparing models (never trained
+    # on), but the final go/no-go number comes from holdout.
+    for kind, label in (("tune", "Tune"), ("holdout", "Holdout")):
+        for h in sorted((ROOT / "datasets").glob(f"*/{kind}")):
+            if any((h / "labels").glob("*.txt")):
+                sets.append((f"{label} {h.parent.name}", h))
     return sets
 
 
