@@ -7,7 +7,8 @@ from pathlib import Path
 import numpy as np
 
 from ppe_detect import (Det, Person, PersonTracker, assign_items, dedupe_people, judge, letterbox, merge_dets, zoom_regions,
-                        load_config, parse_classes, save_config, visible_parts, zone_mask, MODEL_SETTINGS, PPE_MODEL, ROOT)
+                        load_config, parse_classes, save_config, visible_parts, zone_mask, MODEL_SETTINGS, PPE_MODEL, ROOT,
+                        draw, found_counts, text_colour, COLORS)
 
 
 def person(x1, y1, x2, y2, s=0.8):
@@ -172,6 +173,89 @@ class Tracking(unittest.TestCase):
                 people += self.frame(["Hard_Hat"], x=x)
             evs += tr.update(people, t)
         self.assertEqual(len(evs), 3)
+
+
+class Sightings(unittest.TestCase):
+    """Video / cameras log each person once, when they leave the view, with the equipment seen on them."""
+
+    def seen(self, items, x=100):
+        p = person(x, 100, x + 100, 400)
+        p.items = {k: Det(k, 0.9, (x, 100, x + 50, 130)) for k in items}
+        return [p]
+
+    def test_person_logged_when_they_leave_with_steady_items(self):
+        tr = PersonTracker(max_age=1.0)
+        # hard hat in every check, vest in 1 of 6 (a stray box): only the hat counts
+        for i in range(6):
+            tr.update(self.seen(["Hard_Hat"] + (["Reflective_Vest"] if i == 2 else [])), i * 0.5)
+        self.assertEqual(tr.take_ended(), [])          # still in view
+        tr.update([], 10)
+        (g,) = tr.take_ended()
+        self.assertEqual((g["items"], g["checks"], g["first_seen"], g["last_seen"]), (["Hard_Hat"], 6, 0, 2.5))
+        self.assertEqual(tr.take_ended(), [])          # taken once
+
+    def test_one_frame_person_is_not_logged_and_flush_ends_everyone(self):
+        tr = PersonTracker(max_age=1.0)
+        tr.update(self.seen([]), 0)
+        tr.update([], 5)
+        self.assertEqual(tr.take_ended(), [])          # seen in one check only: likely a false detection
+        for t in (6, 6.5):
+            tr.update(self.seen(["Reflective_Vest"], x=500), t)
+        (g,) = tr.flush()                              # video ended with them in view
+        self.assertEqual(g["items"], ["Reflective_Vest"])
+        self.assertEqual(tr.tracks, {})
+
+    def test_alerted_items_are_on_the_sighting(self):
+        tr = PersonTracker(window=6, min_votes=3, max_age=1.0)
+        for t in (0, 0.5, 1.0):
+            p = self.seen([])
+            p[0].status, p[0].missing = "missing", ["Hard_Hat"]
+            tr.update(p, t)
+        self.assertEqual(tr.flush()[0]["alerted"], ["Hard_Hat"])
+
+
+class Numbers(unittest.TestCase):
+    """People are numbered 1, 2, 3 in the order they appear; a one-frame false detection gets no number."""
+
+    def test_numbers_in_order_and_false_detections_skip(self):
+        tr = PersonTracker(max_age=1.0)
+        ghost = person(600, 100, 650, 200)
+        a = person(100, 100, 200, 400)
+        tr.update([a, ghost], 0)
+        self.assertEqual((a.number, ghost.number), (None, None))          # not confirmed yet
+        tr.update([person(100, 100, 200, 400)], 0.5)                      # the ghost is gone
+        b = person(300, 100, 400, 400)
+        tr.update([person(102, 100, 202, 400), b], 1.0)
+        tr.update([person(104, 100, 204, 400), b2 := person(301, 100, 401, 400)], 1.5)
+        self.assertEqual(b2.number, 2)                                    # not 3: the ghost burned nothing
+        self.assertEqual(tr.flush()[0]["number"], 1)
+
+
+class Drawing(unittest.TestCase):
+    def test_every_detection_is_labelled_in_its_colour(self):
+        img = np.zeros((300, 400, 3), np.uint8)
+        p = person(50, 40, 150, 260)
+        hat = Det("Hard_Hat", 0.87, (70, 40, 120, 70))
+        out = draw(img, {"people": [p], "items": [hat]})
+        hat_px = (out == np.array(COLORS["Hard_Hat"], np.uint8)).all(axis=2)
+        self.assertGreater(hat_px[:40].sum(), 100)     # the "Hard hat 87%" tag above the hat box
+        person_px = (out == np.array(COLORS["person"], np.uint8)).all(axis=2)
+        self.assertGreater(person_px[262:].sum(), 100)  # the "Person" tag under the person box
+        p.status, p.missing = "missing", ["Hard_Hat"]
+        out = draw(img, {"people": [p], "items": []})
+        self.assertGreater((out == np.array(COLORS["missing"], np.uint8)).all(axis=2).sum(), 100)
+
+    def test_tag_stays_inside_the_picture(self):
+        img = np.zeros((100, 100, 3), np.uint8)
+        out = draw(img, {"people": [person(80, 0, 100, 100)], "items": [Det("Gloves", 0.5, (90, 0, 100, 5))]})
+        self.assertEqual(out.shape, img.shape)
+
+    def test_text_colour_and_counts(self):
+        self.assertEqual(text_colour(COLORS["Hard_Hat"]), (20, 20, 20))      # black on yellow
+        self.assertEqual(text_colour(COLORS["missing"]), (255, 255, 255))    # white on red
+        items = [Det("Hard_Hat", 0.9, (0, 0, 1, 1)), Det("Hard_Hat", 0.9, (0, 0, 1, 1)), Det("Gloves", 0.9, (0, 0, 1, 1))]
+        self.assertEqual(found_counts([person(0, 0, 1, 1)], items), {"Person": 1, "Hard_Hat": 2, "Gloves": 1})
+        self.assertEqual(found_counts([], []), {})
 
 
 class Config(unittest.TestCase):

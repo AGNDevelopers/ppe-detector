@@ -19,6 +19,13 @@ const profile = mkdtempSync(join(tmpdir(), "edge-live-"));
 const proc = spawn(edge, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
   "--no-first-run", "--disable-gpu", "--autoplay-policy=no-user-gesture-required", "about:blank"], { stdio: "ignore" });
 
+const RATE_PROBE = `window.__rate = { t0: 0, checks: 0, paints: 0 };
+  const f0 = window.fetch; window.fetch = (u, o) => { if (String(u).startsWith("/api/frame")) { if (!__rate.t0) __rate.t0 = performance.now(); __rate.checks++; } return f0(u, o); };
+  const d0 = CanvasRenderingContext2D.prototype.drawImage;
+  CanvasRenderingContext2D.prototype.drawImage = function (...a) { if (this.canvas.id === "videoOut") __rate.paints++; return d0.apply(this, a); };`;
+const RATES = `(() => { const s = (performance.now() - __rate.t0) / 1000; const r = __rate;
+  const out = \`\${(r.checks / s).toFixed(1)} checks/s, \${(r.paints / s).toFixed(1)} pictures/s over \${s.toFixed(0)} s\`;
+  window.__rate = { t0: 0, checks: 0, paints: 0 }; return out; })()`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws, id = 0;
 const pending = new Map();
@@ -63,6 +70,9 @@ try {
   for (const m of ["Runtime.enable", "Page.enable", "DOM.enable"]) await send(m);
   await send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 1000, deviceScaleFactor: 1, mobile: false });
 
+  // Rates: frames sent for detection (/api/frame) and pictures drawn on the video canvas
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: RATE_PROBE });
+
   // ---- 1. video file ----
   if (videoFile) {
     await send("Page.navigate", { url: url + "#video" });
@@ -75,6 +85,7 @@ try {
     console.log("video badge:", await text("#videoBadge"));
     console.log("video now:", await text("#videoNow"));
     console.log("video name:", await text("#videoName"));
+    console.log("video rates:", await evaluate(RATES));
     await shot("1-video.png");
   }
 
@@ -85,6 +96,7 @@ try {
   await sleep(9000);
   console.log("webcam hash:", await evaluate("location.hash"), "| name:", await text("#videoName"));
   console.log("webcam badge:", await text("#videoBadge"));
+  console.log("webcam rates:", await evaluate(RATES));
   console.log("webcam now:", await text("#videoNow"));
   console.log("webcam error box:", await evaluate("document.getElementById('videoErr').hidden ? '(none)' : document.getElementById('videoErr').innerText"));
   console.log("feed after webcam:", (await text("#feed")).slice(0, 300));

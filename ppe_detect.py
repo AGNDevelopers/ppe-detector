@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 import sys
 import time
 from dataclasses import dataclass, field
@@ -86,6 +88,9 @@ DEFAULT_CONFIG = {
     # (their hats/vests are ~10 px and get missed). 9 Commons photos: false
     # "missing" at 67-87 px, correct verdicts from 94 px. Re-tune on site footage.
     "min_person_px": 90,
+    # Missing-gear alerts: a person without a required item is flagged (red box, alert, log entry).
+    # Off = detection only: equipment is still found and counted, nobody is judged.
+    "alerts": True,
     "zone": None,               # optional polygon [[x, y], ...] as fractions 0-1 of the picture
     "ppe_model": None,          # filled by load_config: models/ppe_v1.onnx (or the NX model if v1 is missing)
     # Second look, zoomed in, for small far-away workers (CCTV). The model finds
@@ -99,7 +104,7 @@ DEFAULT_CONFIG = {
 }
 
 COLORS = {  # BGR
-    "ok": (94, 197, 34), "missing": (68, 68, 239), "unclear": (36, 168, 245),
+    "ok": (94, 197, 34), "missing": (68, 68, 239), "unclear": (36, 168, 245), "person": (212, 182, 6),
     "Hard_Hat": (21, 204, 250), "Reflective_Vest": (0, 140, 255), "Safety_Glasses": (246, 130, 59),
     "Ear_Muffs": (247, 85, 168), "Gloves": (153, 211, 52), "Boots": (180, 160, 140),
     "vests_hard_hats_glasses_PPE": (160, 160, 160),
@@ -192,14 +197,25 @@ class Det:
                 "score": round(self.score, 3), "box": [round(v, 1) for v in self.box]}
 
 
+def ort_options(threads: int = 0) -> ort.SessionOptions:
+    """ONNX Runtime settings copied from Scene Intelligence (models.py, 2026-10-03): a few threads
+    and no busy-waiting between inferences. ORT's default keeps every core spinning; measured here
+    (2026-12-03, ppe_v1 + people model, one check every 0.2 s): 88 ms / 2.4 cores by default vs
+    82 ms / 0.8 cores like this. PPE_ORT_THREADS overrides the thread count (default 4)."""
+    so = ort.SessionOptions()
+    so.log_severity_level = 3
+    so.intra_op_num_threads = threads or int(os.environ.get("PPE_ORT_THREADS", "4"))
+    so.inter_op_num_threads = 1
+    so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    so.add_session_config_entry("session.inter_op.allow_spinning", "0")
+    return so
+
+
 class NXDetector:
     """Any sclblonnx detector: image- / nms_sensitivity- / mask- in, xyxysc out."""
 
     def __init__(self, path: Path | str, threads: int = 0):
-        so = ort.SessionOptions()
-        so.log_severity_level = 3  # the model declares [20,6] but returns [N,6]: silence that warning
-        if threads:
-            so.intra_op_num_threads = threads
+        so = ort_options(threads)   # log level 3: the model declares [20,6] but returns [N,6]
         self.path = Path(path)
         self.sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
         ins = {i.name: i for i in self.sess.get_inputs()}
@@ -222,10 +238,7 @@ class YOLODetector:
 
     def __init__(self, path: Path | str, threads: int = 0):
         import ast
-        so = ort.SessionOptions()
-        so.log_severity_level = 3
-        if threads:
-            so.intra_op_num_threads = threads
+        so = ort_options(threads)
         self.path = Path(path)
         self.sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
         inp = self.sess.get_inputs()[0]
@@ -282,14 +295,16 @@ class Person:
     status: str = "ok"                               # ok | missing | unclear
     missing: list = field(default_factory=list)
     unseen: list = field(default_factory=list)       # required but that body part is out of view
-    track: int | None = None
+    track: int | None = None                         # tracker's internal id
+    number: int | None = None                        # "Person 3": given in order once seen in 2 checks
 
     def as_dict(self):
         return {"box": [round(v, 1) for v in self.box], "score": round(self.score, 3),
                 "status": self.status, "missing": self.missing, "unseen": self.unseen,
                 "wearing": sorted(self.items, key=ITEM_ORDER.index),
                 "items": {k: d.as_dict() for k, d in self.items.items()},
-                **({"track": self.track} if self.track is not None else {})}
+                **({"track": self.track} if self.track is not None else {}),
+                **({"number": self.number} if self.number is not None else {})}
 
 
 def item_on_person(item: Det, person_box) -> float | None:
@@ -443,6 +458,8 @@ class PPEChecker:
     def check(self, bgr: np.ndarray, required: list[str] | None = None) -> dict:
         cfg = self.cfg
         required = cfg["required"] if required is None else required
+        if not cfg.get("alerts", True):
+            required = []          # detection only: nobody is judged against a required list
         # an item this model can't detect would make every worker "missing" it
         required = [r for r in required if r in self.supported_items()]
         h, w = bgr.shape[:2]
@@ -463,6 +480,7 @@ class PPEChecker:
             "people": people, "items": items, "loose": loose, "required": list(required),
             "size": [w, h],
             "counts": summarize(people),
+            "found": found_counts(people, items),
             "ms": {"person": round((t1 - t0) * 1000), "ppe": round((t2 - t1) * 1000),
                    "total": round((time.perf_counter() - t0) * 1000)},
             "passes": passes,
@@ -541,6 +559,15 @@ def dedupe_people(people: list[Person], thr: float = 0.7) -> list[Person]:
     return keep
 
 
+def found_counts(people, items) -> dict:
+    """What was detected, per type: {"Person": n, "Hard_Hat": n, ...} (only types seen)."""
+    out = {"Person": len(people)} if people else {}
+    for d in items:
+        if d.cls in ITEM_ORDER:
+            out[d.cls] = out.get(d.cls, 0) + 1
+    return out
+
+
 def summarize(people: list[Person]) -> dict:
     return {"people": len(people),
             "ok": sum(p.status == "ok" for p in people),
@@ -549,7 +576,7 @@ def summarize(people: list[Person]) -> dict:
 
 
 def result_json(res: dict) -> dict:
-    return {"size": res["size"], "required": res["required"], "counts": res["counts"], "ms": res["ms"],
+    return {"size": res["size"], "required": res["required"], "counts": res["counts"], "found": res.get("found", {}), "ms": res["ms"],
             "people": [p.as_dict() for p in res["people"]],
             "loose_items": [d.as_dict() for d in res["loose"]]}
 
@@ -561,32 +588,47 @@ def short_missing(missing: list[str]) -> str:
 # ----------------------------------------------------------------------------- drawing
 
 def draw(bgr: np.ndarray, res: dict) -> np.ndarray:
+    """Every detection boxed and labelled with its type: equipment in its own colour with the
+    confidence ("Hard hat 87%"), people as "Person" (label under the box, so it doesn't cover
+    the hard hat's). A person missing required gear is red: "NO HARD HAT"."""
     out = bgr.copy()
     h, w = out.shape[:2]
     th = max(1, round(max(h, w) / 700))
-    fs = max(0.45, max(h, w) / 1800)
+    fs = max(0.42, max(h, w) / 1500)
     for p in res["people"]:
         x1, y1, x2, y2 = map(int, p.box)
-        col = COLORS[p.status]
+        missing = p.status == "missing"
+        col = COLORS["missing"] if missing else COLORS["person"]
         cv2.rectangle(out, (x1, y1), (x2, y2), col, th + 1)
-        if p.status == "missing":
-            text = "NO " + short_missing(p.missing).upper()
-        elif p.status == "unclear":
-            text = "CAN'T TELL"
-        else:
-            text = "OK"
-        label(out, text, x1, y1, col, fs, th)
+        text = ("NO " + short_missing(p.missing).upper()) if missing else "Person"
+        if p.number is not None:
+            text += f" {p.number}"
+        label(out, text, x1, y2, col, fs, th, below=True)
     for d in res["items"]:
         x1, y1, x2, y2 = map(int, d.box)
-        cv2.rectangle(out, (x1, y1), (x2, y2), COLORS.get(d.cls, (200, 200, 200)), th)
+        col = COLORS.get(d.cls, (200, 200, 200))
+        cv2.rectangle(out, (x1, y1), (x2, y2), col, th)
+        label(out, f"{LABELS.get(d.cls, d.cls)} {round(d.score * 100)}%", x1, y1, col, fs * 0.9, th)
     return out
 
 
-def label(img, text, x, y, col, fs, th):
+def text_colour(col) -> tuple:
+    """Black on light label colours (yellow, cyan, green), white on dark ones."""
+    b, g, r = col
+    return (20, 20, 20) if 0.299 * r + 0.587 * g + 0.114 * b > 150 else (255, 255, 255)
+
+
+def label(img, text, x, y, col, fs, th, below=False):
+    """A filled tag with the text: above y (top edge of a box), or below it when below=True;
+    moved inside the picture when it would fall off an edge."""
+    h, w = img.shape[:2]
     (tw, tht), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, fs, th)
-    y0 = max(tht + base + 2, y)
-    cv2.rectangle(img, (x, y0 - tht - base - 4), (x + tw + 6, y0), col, -1)
-    cv2.putText(img, text, (x + 3, y0 - base - 1), cv2.FONT_HERSHEY_SIMPLEX, fs, (255, 255, 255), th, cv2.LINE_AA)
+    bh = tht + base + 4
+    y0 = y + bh if below else y                       # y0 = bottom of the tag
+    y0 = min(h, max(bh, y0))
+    x = max(0, min(x, w - tw - 6))
+    cv2.rectangle(img, (x, y0 - bh), (x + tw + 6, y0), col, -1)
+    cv2.putText(img, text, (x + 3, y0 - base - 1), cv2.FONT_HERSHEY_SIMPLEX, fs, text_colour(col), th, cv2.LINE_AA)
 
 
 # ----------------------------------------------------------------------------- video
@@ -604,11 +646,16 @@ class PersonTracker:
     next to them is someone else (six workers shoulder to shoulder each get their alert).
     """
 
-    def __init__(self, window=6, min_votes=3, max_age=1.5, ttl=60.0, min_iou=0.3):
+    def __init__(self, window=6, min_votes=3, max_age=1.5, ttl=60.0, min_iou=0.3, min_checks=2):
         self.window, self.min_votes, self.max_age, self.ttl, self.min_iou = window, min_votes, max_age, ttl, min_iou
+        self.min_checks = min_checks
         self.tracks: dict[int, dict] = {}
         self.next_id = 1
+        # Shown numbers: 1, 2, 3 ... in the order people appear, given once a track has been seen in
+        # min_checks checks (one-frame false detections used to burn numbers: "#2, #7, #12").
+        self.next_number = 1
         self.recent: list[tuple[str, tuple, float, int]] = []   # (item, box, time, track) of reported alerts
+        self.ended: list[dict] = []      # people who left the view (sighting(): what they wore); caller takes them
 
     def _reported_here(self, item: str, box, t: float) -> bool:
         w = max(1.0, box[2] - box[0])
@@ -633,11 +680,17 @@ class PersonTracker:
             if best is None:
                 best = self.next_id
                 self.next_id += 1
-                self.tracks[best] = {"history": [], "reported": {}, "first": t}
+                self.tracks[best] = {"history": [], "reported": {}, "first": t, "checks": 0, "seen": {}, "number": None}
             else:
                 free.discard(best)
             tr = self.tracks[best]
             tr.update(box=p.box, last=t)
+            tr["checks"] += 1
+            if tr["number"] is None and tr["checks"] >= self.min_checks:
+                tr["number"], self.next_number = self.next_number, self.next_number + 1
+            p.number = tr["number"]
+            for k in p.items:
+                tr["seen"][k] = tr["seen"].get(k, 0) + 1
             p.track = best
             if p.status != "unclear":
                 tr["history"] = (tr["history"] + [set(p.missing)])[-self.window:]
@@ -649,13 +702,37 @@ class PersonTracker:
                     if self._reported_here(item, p.box, t):
                         continue          # same worker back under a new track: already reported
                     self.recent = [r for r in self.recent if t - r[2] < self.ttl] + [(item, tuple(p.box), t, best)]
-                    events.append({"track": best, "missing": item, "label": LABELS[item],
+                    events.append({"track": best, "number": tr["number"], "missing": item, "label": LABELS[item],
                                    "votes": votes, "of": len(tr["history"]),
                                    "first_seen": round(tr["first"], 2), "time": round(t, 2),
                                    "box": [round(v, 1) for v in p.box]})
         for tid in [k for k, v in self.tracks.items() if t - v["last"] > self.max_age]:
-            del self.tracks[tid]
+            self._end(tid)
         return events
+
+    def _end(self, tid: int) -> None:
+        tr = self.tracks.pop(tid)
+        if tr["checks"] >= self.min_checks:          # a one-frame "person" is usually a false detection
+            self.ended.append(self.sighting(tid, tr))
+
+    def sighting(self, tid: int, tr: dict) -> dict:
+        """One person seen: the equipment seen on them in at least 2 checks and 30% of them
+        (one stray box doesn't count), the items they were alerted for, when."""
+        need = max(2, math.ceil(0.3 * tr["checks"])) if tr["checks"] > 1 else 1
+        wore = [k for k in ITEM_ORDER if tr["seen"].get(k, 0) >= need]
+        return {"track": tid, "number": tr["number"], "items": wore, "alerted": sorted(tr["reported"], key=ITEM_ORDER.index),
+                "checks": tr["checks"], "first_seen": round(tr["first"], 2), "last_seen": round(tr["last"], 2),
+                "box": [round(v, 1) for v in tr["box"]]}
+
+    def flush(self) -> list[dict]:
+        """End every track (the video ended or the viewer stopped) and return all sightings not yet taken."""
+        for tid in list(self.tracks):
+            self._end(tid)
+        return self.take_ended()
+
+    def take_ended(self) -> list[dict]:
+        out, self.ended = self.ended, []
+        return out
 
 
 def open_source(src: str):
@@ -694,10 +771,7 @@ def run_video(checker: PPEChecker, src: str, every: int, show: bool, events_path
                     ev_f.write(json.dumps(e) + "\n")
                     ev_f.flush()
             if show or out_path:
-                vis = draw(frame, res)
-                for p in res["people"]:
-                    cv2.putText(vis, f"#{p.track}", (int(p.box[0]), int(p.box[3]) - 4),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                vis = draw(frame, res)          # track numbers are in the person labels
                 if out_path:
                     if writer is None:
                         writer = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"mp4v"), fps / every,

@@ -1,7 +1,8 @@
 // UI check: drive headless Edge over the DevTools protocol (Node 22+, no packages).
 //   node tools/ui_check.mjs [url] [outdir]
 // Loads the page, clicks the 4th sample (Buliders: one worker without a hard hat),
-// waits for the result, takes desktop and phone screenshots, prints what the page shows.
+// waits for the labelled picture in the viewer, takes desktop and phone screenshots,
+// prints the per-type tiles and the newest event.
 // Copied from Container-ID-Demo and adapted.
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync, mkdtempSync } from "node:fs";
@@ -68,9 +69,11 @@ try {
     await sleep(500);
     if (await evaluate("document.getElementById('progress').hidden && !!document.querySelector('#stage img')")) break;
   }
-  console.log("result:", await evaluate("[...document.querySelectorAll('#workers .worker')].map(r => r.innerText.replace(/\\n/g, ' | ')).join(' || ') || document.getElementById('workers').innerText"));
+  console.log("viewer:", await evaluate("document.querySelector('#stage img')?.title || '(empty)'"));
+  console.log("newest event:", await evaluate("(document.querySelector('#feed .item')?.innerText || '(none)').replace(/\\n/g, ' | ')"));
   console.log("log entries:", await evaluate("document.querySelectorAll('#feed .item').length"));
-  console.log("stats:", await evaluate("['kPeople','kOk','kMissing','kUnclear'].map(i => document.getElementById(i).textContent).join(' / ')"));
+  console.log("tiles:", await evaluate("[...document.querySelectorAll('#kpis .kpi')].map(k => k.querySelector('span').textContent + ' ' + k.querySelector('b').textContent).join(' / ')"));
+  console.log("selected sample:", await evaluate("document.querySelector('.thumb.sel')?.dataset.name || '(none)'"));
   console.log("toasts:", await evaluate("document.getElementById('toasts').innerText || '(none)'"));
   console.log("icons font:", await evaluate("document.fonts.check('16px bootstrap-icons')"));
   await shot("desktop.png", 1366, 900);

@@ -53,7 +53,7 @@ class Web(unittest.TestCase):
     def test_pages_and_assets(self):
         code, body, _ = self.req("/")
         self.assertEqual(code, 200)
-        self.assertIn(b"PPE Check", body)
+        self.assertIn(b"PPE Detection", body)
         self.assertEqual(self.req("/assets/platform.css")[0], 200)
         self.assertEqual(self.req("/assets/../ppe_web.py")[0], 404)
         self.assertEqual(self.req("/captures/2026-01-01/../../x.jpg")[0], 404)
@@ -91,6 +91,8 @@ class Web(unittest.TestCase):
         self.assertEqual(j["people"], 2)
         self.assertEqual(j["result"], "violation")
         self.assertEqual(j["gaps"], {"Hard_Hat": 1})
+        self.assertEqual(j["found"]["Person"], 2)
+        self.assertGreaterEqual(j["found"].get("Hard_Hat", 0), 1)
         self.assertTrue(j["annotated"].startswith("data:image/jpeg;base64,"))
         self.assertEqual(self.req(j["picture"])[0], 200)
         log = json.loads(self.req(f"/api/log?day={j['day']}")[1])
@@ -98,6 +100,19 @@ class Web(unittest.TestCase):
         code, csv_body, hdr = self.req(f"/api/log/export?day={j['day']}&format=csv")
         self.assertIn("attachment", hdr["Content-Disposition"])
         self.assertIn("Hard hat x1", csv_body.decode("utf-8-sig"))
+
+    @unittest.skipUnless(SAMPLE.exists(), "needs samples/commons/")
+    def test_alerts_off_is_detection_only(self):
+        h = {"Content-Type": "application/json"}
+        self.assertEqual(self.req("/api/config", b'{"alerts": "no"}', h)[0], 400)
+        code, body, _ = self.req("/api/config", b'{"alerts": false}', h)
+        self.assertEqual((code, json.loads(body)["alerts"]), (200, False))
+        try:
+            j = json.loads(self.req("/api/check?name=Buliders.jpg", SAMPLE.read_bytes())[1])
+            self.assertEqual((j["result"], j["missing"], j["gaps"]), ("detected", 0, {}))
+            self.assertEqual(j["found"]["Person"], 2)
+        finally:
+            self.req("/api/config", b'{"alerts": true}', h)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""PPE Check web app (local, standard library HTTP server, no extra installs).
+"""PPE Detection web app (local, standard library HTTP server, no extra installs).
 
     .venv\\Scripts\\python.exe -I ppe_web.py [--port 8020] [--open] [--data DIR]
 
@@ -16,14 +16,17 @@ API:     GET  /api/health
          POST /api/frame?session=&t=&source=video|webcam&name=   body = one JPEG frame from the
                                               browser's video / webcam -> workers, items, new alerts
          POST /api/reset?session=             fresh tracker for that session
-         GET  /stream?src=&session=&every=[&resume=1]   MJPEG of a network camera (rtsp://...) or a
+         POST /api/end?session=               playback stopped: log everyone still in view
+         GET  /stream?src=&session=[&resume=1]   MJPEG of a network camera (rtsp://...) or a
                                               video file on this PC, checked and marked server-side
          GET  /api/events?session=&since=N    alerts of a /stream session + "camera" signal state
                                               (live | reconnecting | ended, drops, attempt, last_frame_age)
 
-Each photo check is appended to records/<day>.jsonl and its annotated picture saved to
-captures/<day>/<id>.jpg. Live sources log one entry per alert (a worker missing gear in
-3 of their last 6 checks), with a close-up of the worker. Binds to localhost by default.
+Each photo check is appended to records/<day>.jsonl (with "found": detections per type) and its
+annotated picture saved to captures/<day>/<id>.jpg. Live sources log one "sighting" per person
+seen (when they leave the view: the equipment detected on them) and, when missing-gear alerts
+are on, one "alert" per worker missing a required item (3 of their last 6 checks), each with a
+close-up. Binds to localhost by default.
 """
 from __future__ import annotations
 
@@ -103,6 +106,7 @@ def check_picture(data: bytes, name: str) -> dict:
     (captures_dir() / day).mkdir(parents=True, exist_ok=True)
     (captures_dir() / day / f"{rid}.jpg").write_bytes(encode_jpg(shrink(annotated, 960), 80))
     c = res["counts"]
+    alerts = CHECKER.cfg.get("alerts", True)
     workers = [{"x": round(p.box[0]), "status": p.status, "missing": p.missing, "unseen": p.unseen,
                 "wearing": sorted(p.items, key=ITEM_ORDER.index)} for p in res["people"]]
     gaps = {}
@@ -112,7 +116,9 @@ def check_picture(data: bytes, name: str) -> dict:
     entry = {
         "id": rid, "day": day, "time": now.isoformat(timespec="seconds"), "epoch": round(now.timestamp(), 3),
         "file": name, "people": c["people"], "ok": c["ok"], "missing": c["missing"], "unclear": c["unclear"],
-        "result": "violation" if c["missing"] else ("ok" if c["ok"] else ("unclear" if c["people"] else "nobody")),
+        "result": ("violation" if c["missing"] else ("ok" if c["ok"] else ("unclear" if c["people"] else "nobody")))
+                  if alerts else ("detected" if res["found"] else "nobody"),
+        "found": res["found"], "alerts": alerts,
         "gaps": {k: gaps[k] for k in ITEM_ORDER if k in gaps},
         "required": res["required"], "workers": workers,
         "items": sorted({d.cls for d in res["items"]}, key=lambda k: ITEM_ORDER.index(k) if k in ITEM_ORDER else 99),
@@ -156,6 +162,7 @@ def log_alerts(sess, events: list[dict], frame, res: dict, t: float) -> list[dic
         entry = {
             "id": rid, "day": day, "time": now.isoformat(timespec="seconds"), "epoch": round(now.timestamp(), 3),
             "file": sess.source_name, "source": sess.source, "kind": "alert", "track": track,
+            "person": evs[0].get("number"),
             "video_time": round(t, 1) if sess.source == "video" else None,
             "people": 1, "ok": 0, "missing": 1, "unclear": 0, "result": "violation",
             "gaps": {m: 1 for m in missing}, "required": res["required"],
@@ -170,25 +177,79 @@ def log_alerts(sess, events: list[dict], frame, res: dict, t: float) -> list[dic
     return out
 
 
+def keep_snaps(sess, frame, res: dict) -> None:
+    """Per tracked person, the close-up where most equipment was seen: the picture of their sighting."""
+    annotated = None
+    for p in res["people"]:
+        if p.track is None:
+            continue
+        have = sess.snaps.get(p.track)
+        if have is None or len(p.items) > have[0]:
+            if annotated is None:
+                annotated = draw(frame, res)
+            sess.snaps[p.track] = (len(p.items), encode_jpg(close_up(annotated, p.box), 82))
+
+
+def log_sightings(sess, sightings: list[dict]) -> list[dict]:
+    """One log entry per person who left the view (or was in view when the video ended):
+    the equipment detected on them, with their close-up."""
+    out = []
+    for g in sightings:
+        now = datetime.now().astimezone()
+        day, rid = now.strftime("%Y-%m-%d"), uuid.uuid4().hex[:12]
+        snap = sess.snaps.pop(g["track"], None)
+        picture = None
+        if snap:
+            (captures_dir() / day).mkdir(parents=True, exist_ok=True)
+            (captures_dir() / day / f"{rid}.jpg").write_bytes(snap[1])
+            picture = f"/captures/{day}/{rid}.jpg"
+        entry = {
+            "id": rid, "day": day, "time": now.isoformat(timespec="seconds"), "epoch": round(now.timestamp(), 3),
+            "file": sess.source_name, "source": sess.source, "kind": "sighting", "track": g["track"],
+            "person": g.get("number"),
+            "video_time": round(g["first_seen"], 1) if sess.source == "video" else None,
+            "seconds": round(g["last_seen"] - g["first_seen"], 1), "checks": g["checks"],
+            "people": 1, "ok": 0, "missing": 0, "unclear": 0, "result": "detected",
+            "found": {"Person": 1, **{k: 1 for k in g["items"]}}, "items": g["items"], "alerted": g["alerted"],
+            "gaps": {}, "picture": picture,
+        }
+        append_log(entry)
+        out.append(entry)
+    # tracks too short to log leave their pictures behind
+    for tid in [k for k in sess.snaps if k not in sess.tracker.tracks]:
+        del sess.snaps[tid]
+    return out
+
+
 def check_frame(img, sess, t: float) -> tuple[dict, list[dict]]:
-    """One live frame: check it, track the workers, log new alerts."""
+    """One live frame: check it, track the people, log new alerts and the people who left."""
     with CHECK_LOCK:
         res = CHECKER.check(img)
     with sess.lock:
         events = sess.tracker.update(res["people"], t)
-        entries = log_alerts(sess, events, img, res, t)
+        keep_snaps(sess, img, res)
+        entries = log_alerts(sess, events, img, res, t) + log_sightings(sess, sess.tracker.take_ended())
         sess.entries.extend(entries)
     return res, entries
+
+
+def end_session(sess) -> list[dict]:
+    """The video ended / the viewer stopped: everyone still in view counts as seen."""
+    with sess.lock:
+        entries = log_sightings(sess, sess.tracker.flush())
+        sess.entries.extend(entries)
+    return entries
 
 
 def frame_json(res: dict, entries: list[dict]) -> dict:
     """What the browser needs to draw a frame (it draws the boxes itself)."""
     return {
         "workers": [{"box": [round(v, 1) for v in p.box], "status": p.status, "missing": p.missing,
-                     "unseen": p.unseen, "wearing": sorted(p.items, key=item_order), "track": p.track}
+                     "unseen": p.unseen, "wearing": sorted(p.items, key=item_order), "track": p.track,
+                     "number": p.number}
                     for p in res["people"]],
         "items": [{"item": d.cls, "box": [round(v, 1) for v in d.box], "score": round(d.score, 2)} for d in res["items"]],
-        "counts": res["counts"], "required": res["required"], "ms": res["ms"]["total"],
+        "counts": res["counts"], "found": res["found"], "required": res["required"], "ms": res["ms"]["total"],
         "size": list(res["size"]), "entries": entries,
     }
 
@@ -220,27 +281,30 @@ def csv_cell(v) -> str:
     return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
 
 
-RESULT_TEXT = {"violation": "Missing gear", "ok": "All OK", "unclear": "Can't tell", "nobody": "Nobody found"}
 SOURCE_TEXT = {"photo": "Photo", "video": "Video file", "webcam": "Webcam", "camera": "Network camera"}
+EVENT_TEXT = {"photo": "Photo checked", "sighting": "Person detected", "alert": "Missing-gear alert"}
 
 
 def log_csv(rows: list[dict]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["time", "source", "photo / camera / video", "result", "people", "ok", "missing gear", "can't tell",
-                "what is missing", "required"])
+    w.writerow(["time", "event", "source", "photo / camera / video", "people"] + [LABELS[k] for k in ITEM_ORDER]
+               + ["missing gear (alert)", "required"])
     for r in rows:
+        kind = r.get("kind", "photo")
+        found = r.get("found") or {"Person": r.get("people", 0), **{k: 1 for k in r.get("items", [])}}  # older entries
         gaps = "; ".join(f"{LABELS[k]} x{v}" for k, v in r.get("gaps", {}).items())
         src = SOURCE_TEXT.get(r.get("source", "photo"), r.get("source", ""))
-        w.writerow([csv_cell(x) for x in (r["time"], src, r["file"], RESULT_TEXT.get(r["result"], r["result"]),
-                                           r["people"], r["ok"], r["missing"], r["unclear"], gaps,
+        w.writerow([csv_cell(x) for x in (r["time"], EVENT_TEXT.get(kind, kind), src, r["file"], found.get("Person", 0),
+                                           *(found.get(k, 0) for k in ITEM_ORDER), gaps,
                                            ", ".join(LABELS[k] for k in r.get("required", [])))])
-    return "﻿" + buf.getvalue()
+    return "\ufeff" + buf.getvalue()
 
 
 def public_config() -> dict:
     cfg = CHECKER.cfg
-    return {"required": cfg["required"], "thresholds": cfg["thresholds"], "min_person_px": cfg["min_person_px"],
+    return {"required": cfg["required"], "alerts": cfg.get("alerts", True), "thresholds": cfg["thresholds"],
+            "min_person_px": cfg["min_person_px"],
             "zoom": cfg.get("zoom", "off"), "model": CHECKER.model_name, "items": [{"id": k, "label": LABELS[k], "supported": k in CHECKER.supported_items()} for k in ITEM_ORDER]}
 
 
@@ -262,6 +326,10 @@ def apply_config(body: dict) -> None:
         if not 20 <= v <= 400:
             raise ValueError("min_person_px must be between 20 and 400")
         cfg["min_person_px"] = v
+    if "alerts" in body:
+        if not isinstance(body["alerts"], bool):
+            raise ValueError("alerts must be true or false")
+        cfg["alerts"] = body["alerts"]
     if "zoom" in body:
         if body["zoom"] not in ("off", "people", "tiles"):
             raise ValueError("zoom must be off, people or tiles")
@@ -363,19 +431,18 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
     def stream(self, q: dict):
-        """MJPEG of a network camera or a video file on this PC, workers marked. A live camera is
+        """MJPEG of a network camera or a video file on this PC, detections marked. A live camera is
         read by a Grabber (newest frame only) and reconnected after a drop (ppe_live.RECONNECT_DELAYS)
-        while the viewer sees "signal lost". resume=1 re-attaches a viewer to the same session."""
+        while the viewer sees "signal lost"; a file is played in real time (FilePlayer). Like Scene
+        Intelligence, a Ticker checks the newest frame CHECK_FPS times a second and the viewer gets the
+        newest picture PREVIEW_FPS times a second with the latest boxes on it. resume=1 re-attaches a
+        viewer to the same session."""
         src = q.get("src", "").strip()
         sid = q.get("session", "")
         if not SID_RE.match(sid):
             return self.send_json({"error": "bad session"}, 400)
         if not src or not ppe_live.stream_source_ok(src):
             return self.send_json({"error": "Enter a camera address (rtsp://...) or the path of a video file."}, 400)
-        try:
-            every = max(1, min(30, int(q.get("every", 1))))
-        except ValueError:
-            every = 1
         resume = q.get("resume") == "1"
         cap = ppe_live.open_capture(src)
         if cap is None or not cap.isOpened():
@@ -386,7 +453,6 @@ class Handler(BaseHTTPRequestHandler):
         sess.gen += 1
         gen = sess.gen
         live = "://" in src
-        fps = cap.get(cv2.CAP_PROP_FPS) or 25
         sess.source = "camera" if live else "video"
         sess.source_name = safe_source_name(src)
         now = time.time()
@@ -407,9 +473,9 @@ class Handler(BaseHTTPRequestHandler):
                              + str(len(buf)).encode() + b"\r\n\r\n" + buf + b"\r\n")
             self.wfile.flush()
 
-        def process(frame, t):
-            res, _ = check_frame(frame, sess, t)
-            send(draw(frame, res))
+        def check(frame, at):
+            """The Ticker's check: `at` = monotonic time (camera) or position in the video (file)."""
+            return check_frame(frame, sess, at - t0 if live else at)[0]
 
         running = lambda: not sess.stop and sess.gen == gen  # noqa: E731
 
@@ -437,46 +503,41 @@ class Handler(BaseHTTPRequestHandler):
                 c.release()
             return None
 
-        n, last, grab = 0, None, None
+        last, grab, ticker = None, None, None
+        preview = 1.0 / ppe_live.PREVIEW_FPS
         try:
-            if not live:      # a video file: frames in order, paced to real time
-                while running():
-                    ok, frame = cap.read()
-                    if not ok:
+            grab, cap = (Grabber if live else ppe_live.FilePlayer)(cap).start(), None   # owns the capture now
+            ticker = ppe_live.Ticker(grab, check).start()
+            while running():
+                if not live and grab.ended:
+                    break
+                got = grab.take(1.0)
+                if live and grab.failed:
+                    ticker.result = None               # no old boxes on the reconnected picture
+                    grab = reconnect(last)
+                    if grab is None:
                         break
-                    n += 1
-                    cam["last_frame"] = time.time()
-                    if n % every:
-                        continue
-                    process(frame, n / fps)
-                    time.sleep(max(0.0, n / fps - (time.monotonic() - t0)))
-            else:
-                grab, cap = Grabber(cap).start(), None     # the grabber owns the capture now
-                done = 0
-                while running():
-                    got = grab.take(1.0)
-                    if grab.failed:
-                        grab = reconnect(last)
-                        done = 0
-                        if grab is None:
-                            break
-                        continue
-                    if got is None:
-                        continue
-                    frame, at, seq = got
-                    cam["last_frame"] = time.time()
-                    if done and seq - done < every:
-                        continue
-                    done, last = seq, frame
-                    process(frame, at - t0)
+                    ticker.source = grab
+                    continue
+                if got is None:
+                    continue
+                frame, last = got[0], got[0]
+                cam["last_frame"] = time.time()
+                a = time.monotonic()
+                res = ticker.result
+                send(draw(frame, res) if res else frame)
+                time.sleep(max(0.0, preview - (time.monotonic() - a)))
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             pass      # the viewer left
         finally:
             if cap is not None:
                 cap.release()
+            if ticker is not None:
+                ticker.stop()                  # finish the check in progress before the flush below
             if grab is not None:
                 grab.halt.set()
             if sess.gen == gen:
+                end_session(sess)          # everyone still in view counts as seen
                 cam["state"] = "ended"
 
     def do_POST(self):
@@ -502,6 +563,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": "bad session"}, 400)
             get_session(sid, fresh=True)
             return self.send_json({"ok": True})
+        if u.path == "/api/end":
+            sid = q.get("session", "")
+            if not SID_RE.match(sid):
+                return self.send_json({"error": "bad session"}, 400)
+            return self.send_json({"entries": end_session(get_session(sid))})
         if u.path == "/api/frame":
             sid = q.get("session", "")
             if not SID_RE.match(sid):
@@ -571,11 +637,11 @@ def main(argv=None):
     try:
         srv = Server((a.host, a.port), Handler)
     except OSError:
-        sys.exit(f"Port {a.port} is already in use: PPE Check may already be running at {url}")
+        sys.exit(f"Port {a.port} is already in use: PPE Detection may already be running at {url}")
     print("Loading the models...", flush=True)
     t = time.time()
     CHECKER = PPEChecker(load_config(CONFIG_PATH))
-    print(f"PPE Check: {url}  (model {CHECKER.model_name}, ready in {time.time() - t:.1f} s, Ctrl+C to stop)", flush=True)
+    print(f"PPE Detection: {url}  (model {CHECKER.model_name}, ready in {time.time() - t:.1f} s, Ctrl+C to stop)", flush=True)
     if a.open:
         import webbrowser
         webbrowser.open(url)

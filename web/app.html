@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PPE Check</title>
+<title>PPE Detection</title>
 <link rel="stylesheet" href="/assets/icons/bootstrap-icons.min.css">
 <link rel="stylesheet" href="/assets/platform.css">
 <style>
@@ -50,46 +50,41 @@
   .camalert .btn { margin-left: auto; }
   .camok { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; background: var(--green-soft); color: var(--green-ink); border: 1px solid var(--green-line); }
 
-  .drop { border: 1.5px dashed rgba(255, 255, 255, .16); border-radius: 14px; padding: 26px 16px; text-align: center;
-    background: var(--inset); transition: border-color .15s, background .15s; }
-  .drop.over { border-color: var(--blue-ink); background: var(--blue-soft); }
-  .drop .bi-cloud-arrow-up { font-size: 30px; color: var(--blue-ink); display: block; margin-bottom: 6px; }
-  .drop strong { display: block; color: var(--text); font-size: 15px; font-weight: 600; }
-  .drop .hint { font-size: 12.5px; color: var(--muted); }
-  .drop .btns { margin-top: 14px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
-  .samples-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0 8px; }
-  .samples { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
-  .samples button { flex: none; width: 104px; height: 68px; padding: 0; border: 1px solid var(--line); border-radius: 10px;
-    background: #000 center/cover no-repeat; cursor: pointer; transition: border-color .15s; }
-  .samples button:hover { border-color: var(--blue-ink); }
-  .progress { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 13px; color: var(--muted); }
-  .bar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; }
-  .bar i { display: block; height: 100%; width: 0; background: var(--blue-hi); transition: width .25s; }
+  /* photos: one viewer (drop photos onto it) + a strip of samples, as in the License Plate Reader */
+  .photobar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .photobar .hint { font-size: 12.5px; color: var(--muted); flex: 1 1 220px; }
+  .progress { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
   .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .15); border-top-color: var(--blue-ink);
     animation: spin .8s linear infinite; flex: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden; display: grid; place-items: center; min-height: 300px; border: 1px solid var(--line-soft); }
+  .stage img { display: block; max-width: 100%; max-height: 64vh; cursor: zoom-in; }
+  .stage .empty { color: var(--muted); text-align: center; padding: 48px 24px; display: grid; gap: 6px; max-width: 440px; justify-items: center; font-size: 13px; line-height: 1.5; }
+  .stage .empty .bi { font-size: 32px; color: var(--blue-ink); opacity: .85; }
+  .stage .empty b { color: var(--text); font-size: 15px; font-weight: 600; }
+  .stage.over { outline: 2px dashed var(--blue-ink); outline-offset: -10px; }
+  .strip { display: flex; gap: 8px; overflow-x: auto; padding: 12px 0 4px; scrollbar-width: thin; }
+  .thumb { flex: 0 0 112px; border: 2px solid transparent; border-radius: 8px; padding: 0; overflow: hidden; cursor: pointer; background: var(--inset); }
+  .thumb img { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; opacity: .8; transition: opacity .15s; }
+  .thumb:hover img, .thumb.sel img { opacity: 1; }
+  .thumb.sel { border-color: var(--blue-ink); }
 
-  .stage { background: #000; border-radius: 12px; overflow: hidden; display: grid; place-items: center; min-height: 240px; border: 1px solid var(--line-soft); }
-  .stage img { display: block; max-width: 100%; max-height: 62vh; cursor: zoom-in; }
-  .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 12px; margin-top: 10px; }
-  .meta .bi { margin-right: 4px; }
-  .workers { display: grid; gap: 8px; margin-top: 14px; }
-  .worker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-radius: 12px;
-    background: var(--inset); border: 1px solid var(--line); font-size: 13px; }
-  .worker.ok { border-color: var(--green-line); }
-  .worker.missing { border-color: rgba(239, 68, 68, .45); }
-  .worker.unclear { border-color: var(--amber-line); }
-  .worker .who { font-weight: 600; color: var(--text); min-width: 74px; }
-  .worker .why { flex-basis: 100%; color: var(--muted); font-size: 12.5px; }
+  /* detections per type: tiles, chips and the colour each type has on the boxes */
+  .kpis.types { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+  .kpi .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: 1px; }
   .chip.bad { background: var(--red-soft); color: var(--red-ink); border-color: rgba(239, 68, 68, .4); }
   .chip.dim { background: transparent; color: var(--muted); border-color: var(--line); font-weight: 500; }
+  .chip.type { background: transparent; color: var(--body); border-color: var(--line); font-weight: 500; }
+  .chip.type .sw { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
 
   .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .feed { display: grid; gap: 8px; max-height: 640px; overflow-y: auto; padding-right: 2px; }
   .item { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px;
     border-radius: 12px; background: var(--inset); border: 1px solid var(--line-soft); border-left: 3px solid var(--green-ink); cursor: pointer; }
-  .item.violation { border-left-color: var(--red-ink); }
-  .item.unclear, .item.nobody { border-left-color: var(--amber-ink); }
+  .item { border-left-color: var(--blue-ink); }
+  .item.alert { border-left-color: var(--red-ink); }
+  .item.nobody { border-left-color: var(--faint); }
   .item img { width: 96px; height: 60px; object-fit: cover; border-radius: 8px; background: #000; display: block; }
   .item .row1 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
   .item .sub { font-size: 11.5px; color: var(--faint); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -140,47 +135,42 @@
   <aside class="rail">
     <div class="rail-brand">
       <div class="logo"><i class="bi bi-cone-striped"></i></div>
-      <div><b>PPE Check</b><small>Powered by Sentivise</small></div>
+      <div><b>PPE Detection</b><small>Powered by Sentivise</small></div>
     </div>
     <div class="rail-label">Operations</div>
     <nav aria-label="Pages">
-      <a class="nav-btn" href="#check" data-tab="check"><i class="bi bi-person-check"></i><span>Checker</span></a>
-      <a class="nav-btn" href="#log" data-tab="log"><i class="bi bi-journal-text"></i><span>Safety Log</span><span class="badge" id="navBadge" hidden></span></a>
+      <a class="nav-btn" href="#check" data-tab="check"><i class="bi bi-display"></i><span>Monitoring</span></a>
+      <a class="nav-btn" href="#log" data-tab="log"><i class="bi bi-list-check"></i><span>Events</span><span class="badge" id="navBadge" title="Missing-gear alerts today" hidden></span></a>
       <a class="nav-btn" href="#settings" data-tab="settings"><i class="bi bi-sliders"></i><span>Settings</span></a>
-      <a class="nav-btn" href="#guide" data-tab="guide"><i class="bi bi-question-circle"></i><span>How it works</span></a>
+      <a class="nav-btn" href="#guide" data-tab="guide"><i class="bi bi-question-circle"></i><span>Help</span></a>
     </nav>
     <div class="rail-foot">
-      <span class="dot" id="railDot" style="color:#6b7280"></span><span>Checker engine</span><span class="state" id="railState">…</span>
+      <span class="dot" id="railDot" style="color:#6b7280"></span><span>Detection engine</span><span class="state" id="railState">…</span>
     </div>
   </aside>
 
   <div class="main">
-    <div class="banner" id="offBanner" role="alert" hidden><i class="bi bi-exclamation-octagon-fill"></i><span>Cannot reach the checker. Start it again with start.bat.</span></div>
+    <div class="banner" id="offBanner" role="alert" hidden><i class="bi bi-exclamation-octagon-fill"></i><span>Cannot reach the detection engine. Start it again with start.bat.</span></div>
     <header class="top">
       <div>
-        <p class="eyebrow" id="eyebrow">Checker</p>
-        <h1>Safety Gear Check</h1>
+        <p class="eyebrow" id="eyebrow">Monitoring</p>
+        <h1>PPE Detection</h1>
         <p class="when"><span id="liveDate">…</span> · <span id="liveClock">--:--:--</span></p>
       </div>
       <div class="top-actions">
         <div class="pill">
           <span class="live"><span class="k">Engine</span> <span id="pillEngine" class="live"><span class="dot"></span>…</span></span>
-          <span class="live" style="padding-left:12px;border-left:1px solid var(--line)"><span class="k">Today</span> <span id="pillToday" style="color:#e5e7eb">0 checked</span></span>
+          <span class="live" style="padding-left:12px;border-left:1px solid var(--line)"><span class="k">Today</span> <span id="pillToday" style="color:#e5e7eb">0 events</span></span>
         </div>
         <a class="btn export" id="topExport" href="#"><i class="bi bi-download"></i> Export CSV</a>
       </div>
     </header>
 
     <div class="content">
-      <!-- ============ Checker ============ -->
+      <!-- ============ Monitoring ============ -->
       <section data-pane="check">
-        <p class="section-label">Today at a glance</p>
-        <div class="kpis">
-          <div class="kpi blue"><b id="kPeople">0</b><span>Workers checked <small class="kpi-note">in photos</small></span></div>
-          <div class="kpi green"><b id="kOk">0</b><span>Fully equipped</span></div>
-          <div class="kpi red"><b id="kMissing">0</b><span>Missing gear <small id="kMissingNote" class="kpi-note"></small></span></div>
-          <div class="kpi amber"><b id="kUnclear">0</b><span>Can't tell</span></div>
-        </div>
+        <p class="section-label">Detected today <small class="kpi-note" style="text-transform:none;letter-spacing:0;font-weight:400">photos, plus each person seen on video and cameras</small></p>
+        <div class="kpis types" id="kpis"></div>
 
         <nav class="modes" role="tablist" aria-label="Source">
           <button class="mode" role="tab" type="button" data-src="photos" aria-selected="true">
@@ -195,34 +185,19 @@
           <div class="stack">
             <div class="srcview stack" data-view="photos">
             <div class="card">
-              <div class="card-head">
-                <h2><span class="icon-tile"><i class="bi bi-images"></i></span><span>Add photos<br><span class="req-line">Checks each worker for the required gear</span></span></h2>
-              </div>
-              <div class="drop" id="drop">
-                <i class="bi bi-cloud-arrow-up"></i>
-                <strong>Drop photos here</strong>
-                <span class="hint">or paste with Ctrl+V · JPG, PNG, BMP or WebP · several at once is fine</span>
-                <div class="btns"><button class="btn primary" id="pick" type="button"><i class="bi bi-folder2-open"></i> Choose photos</button></div>
+              <div class="photobar">
+                <span class="hint" id="photoHint">Pick a photo, or drop your own onto the viewer (or paste with Ctrl+V).</span>
+                <span class="progress" id="progress" hidden><span class="spin"></span><span id="progressText">Detecting…</span>
+                  <button class="btn ghost" id="stop" type="button"><i class="bi bi-stop-circle"></i> Stop</button></span>
+                <button class="btn" id="pick" type="button"><i class="bi bi-upload"></i> Upload photos</button>
                 <input type="file" id="file" accept="image/*" multiple hidden>
+                <button class="btn primary" id="runAll" type="button" hidden><i class="bi bi-play-circle"></i> Test all photos</button>
               </div>
-              <div id="sampleBlock" hidden>
-                <div class="samples-head">
-                  <span class="section-label" style="margin:0">Sample photos</span>
-                  <button class="btn ghost" id="runAll" type="button"><i class="bi bi-play-circle"></i> Check all samples</button>
-                </div>
-                <div class="samples" id="samples"></div>
+              <div class="stage" id="stage">
+                <div class="empty"><i class="bi bi-bounding-box"></i><b>Choose a photo</b>
+                  <span>Each person and each piece of equipment found is boxed and labelled with its type, in about a second.</span></div>
               </div>
-              <div class="progress" id="progress" hidden>
-                <span class="spin"></span><span id="progressText">Checking…</span><span class="bar"><i id="barFill"></i></span>
-                <button class="btn ghost" id="stop" type="button"><i class="bi bi-stop-circle"></i> Stop</button>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-head"><h2><i class="bi bi-bounding-box"></i> Result</h2></div>
-              <div class="stage" id="stage"><div class="empty">The photo appears here with each worker marked: green = all gear, red = missing gear, amber = can't tell.</div></div>
-              <div class="meta" id="meta"></div>
-              <div class="workers" id="workers"></div>
+              <div class="strip" id="samples"></div>
             </div>
             </div>
 
@@ -230,7 +205,7 @@
             <div class="srcview" data-view="video" hidden>
             <div class="card">
               <div class="card-head">
-                <h2><span class="icon-tile"><i class="bi bi-camera-video"></i></span><span>Video &amp; webcam<br><span class="req-line">Checks each worker for the required gear</span></span></h2>
+                <h2><span class="icon-tile"><i class="bi bi-camera-video"></i></span><span>Video &amp; webcam<br><span class="req-line"></span></span></h2>
               </div>
               <div class="livebar">
                 <span class="hint" id="videoName">Play a recording or use this computer's camera.</span>
@@ -255,17 +230,11 @@
             <div class="srcview" data-view="camera" hidden>
             <div class="card">
               <div class="card-head">
-                <h2><span class="icon-tile"><i class="bi bi-webcam"></i></span><span>Network camera<br><span class="req-line">Checks each worker for the required gear</span></span></h2>
+                <h2><span class="icon-tile"><i class="bi bi-webcam"></i></span><span>Network camera<br><span class="req-line"></span></span></h2>
               </div>
               <div class="livebar">
                 <label for="streamSrc" class="hint" style="flex-basis:100%">Enter the address of a network camera (or the path of a video file on this computer).</label>
                 <input type="text" id="streamSrc" class="field url" placeholder="rtsp://user:password@192.168.1.20:554/stream1" autocomplete="off" spellcheck="false">
-                <select id="streamEvery" class="field" aria-label="How often to check">
-                  <option value="1">Check every frame</option>
-                  <option value="2" selected>Every 2nd frame</option>
-                  <option value="5">Every 5th frame</option>
-                  <option value="10">Every 10th frame</option>
-                </select>
                 <button class="btn primary" id="streamStart" type="button"><i class="bi bi-plug"></i> Connect</button>
                 <button class="btn" id="streamStop" type="button" disabled><i class="bi bi-stop-circle"></i> Stop</button>
               </div>
@@ -274,7 +243,7 @@
               <div class="camok" id="camOk" role="status" hidden></div>
               <div class="stage live-stage">
                 <div class="empty" id="streamEmpty"><i class="bi bi-webcam" style="font-size:28px"></i><br><b>Not connected</b><br>Paste the camera's address above. It usually starts with rtsp:// and is in the camera's settings.</div>
-                <img id="streamImg" alt="Live camera with workers marked" hidden>
+                <img id="streamImg" alt="Live camera with people and equipment marked" hidden>
                 <span class="livebadge" id="camBadge" hidden>Live</span>
               </div>
               <p class="nowline" id="camNote" hidden></p>
@@ -284,14 +253,14 @@
 
           <div class="card">
             <div class="card-head">
-              <h2><i class="bi bi-activity"></i> Recent Activity</h2>
+              <h2><i class="bi bi-activity"></i> Recent Events</h2>
               <button class="view-all" type="button" data-goto="log">View all</button>
             </div>
             <div class="tools">
               <div class="seg" id="feedSeg" role="group" aria-label="Show">
                 <button type="button" data-f="all" class="on">All</button>
-                <button type="button" data-f="violation">Missing gear</button>
-                <button type="button" data-f="ok">All OK</button>
+                <button type="button" data-f="detections">Detections</button>
+                <button type="button" data-f="alerts">Alerts</button>
               </div>
             </div>
             <div class="feed" id="feed"></div>
@@ -299,11 +268,11 @@
         </div>
       </section>
 
-      <!-- ============ Safety Log ============ -->
+      <!-- ============ Events ============ -->
       <section data-pane="log" hidden>
         <div class="card">
           <div class="card-head">
-            <div><h2><i class="bi bi-journal-text"></i> Safety Log</h2><p>Every photo checked and every live alert (video, webcam, camera), saved on this computer per day.</p></div>
+            <div><h2><i class="bi bi-list-check"></i> Events</h2><p>Every photo, every person seen on video and cameras with the equipment detected on them, and every missing-gear alert, saved on this computer per day.</p></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <a class="btn export" id="csv" href="#"><i class="bi bi-filetype-csv"></i> Export CSV</a>
               <a class="btn" id="json" href="#"><i class="bi bi-filetype-json"></i> Export JSON</a>
@@ -313,15 +282,16 @@
             <select class="field" id="day" aria-label="Day"></select>
             <div class="seg" id="logSeg" role="group" aria-label="Show">
               <button type="button" data-f="all" class="on">All</button>
-              <button type="button" data-f="violation">Missing gear</button>
-              <button type="button" data-f="ok">All OK</button>
-              <button type="button" data-f="unclear">Can't tell</button>
+              <button type="button" data-f="detections">Detections</button>
+              <button type="button" data-f="alerts">Alerts</button>
+              <button type="button" data-f="photo">Photos</button>
+              <button type="button" data-f="live">Video &amp; cameras</button>
             </div>
-            <div class="search"><i class="bi bi-search"></i><input class="field" id="logSearch" type="search" placeholder="Search photo name" aria-label="Search the log"></div>
+            <div class="search"><i class="bi bi-search"></i><input class="field" id="logSearch" type="search" placeholder="Search source or equipment" aria-label="Search events"></div>
           </div>
           <div class="table-wrap">
             <table class="log">
-              <thead><tr><th class="col-pic">Picture</th><th>Result</th><th>Workers</th><th>What's missing</th><th>Time</th><th class="col-photo">Source</th></tr></thead>
+              <thead><tr><th class="col-pic">Picture</th><th>Event</th><th>Detected</th><th>Alert</th><th>Time</th><th class="col-photo">Source</th></tr></thead>
               <tbody id="logBody"></tbody>
             </table>
           </div>
@@ -333,33 +303,34 @@
       <section data-pane="settings" hidden>
         <div class="settings">
           <div class="card">
-            <div class="card-head"><h2><i class="bi bi-shield-check"></i> Required gear</h2></div>
-            <p class="help">A worker is "missing gear" when any ticked item isn't seen on them. Boots only count when the feet are in the picture; head gear only when the head is.</p>
+            <div class="card-head"><h2><i class="bi bi-bell"></i> Missing-gear alerts</h2></div>
+            <label class="soundrow"><input type="checkbox" id="alertsOn"> Alert when a person isn't wearing required equipment</label>
+            <p class="help">Equipment is always detected and counted. With alerts on, a person without a ticked item gets a red box ("NO HARD HAT") and an alert in Events. Boots only count when the feet are in the picture; head gear only when the head is.</p>
             <div class="req" id="req"></div>
-            <div class="card-head" style="margin-top:22px"><h2><i class="bi bi-zoom-in"></i> Far-away workers</h2></div>
-            <p class="help">Small workers (far from the camera, wide CCTV views) get a second, zoomed-in look so their hard hat and vest can be found. On test CCTV pictures this more than doubled the hard hats found.</p>
+            <div class="card-head" style="margin-top:22px"><h2><i class="bi bi-zoom-in"></i> Far-away people</h2></div>
+            <p class="help">Small people (far from the camera, wide CCTV views) get a second, zoomed-in look so their hard hat and vest can be found. On test CCTV pictures this more than doubled the hard hats found.</p>
             <label class="soundrow"><input type="checkbox" id="soundOn"> Sound for live alerts and camera signal loss <small>(this browser only)</small></label>
-            <select class="field" id="zoom" aria-label="Zoom for far-away workers">
-              <option value="people">Zoom in on small workers (recommended)</option>
+            <select class="field" id="zoom" aria-label="Zoom for far-away people">
+              <option value="people">Zoom in on small people (recommended)</option>
               <option value="tiles">Zoom into the whole picture in 4 parts (slowest)</option>
               <option value="off">Off (fastest, misses small gear)</option>
             </select>
           </div>
           <div class="card">
-            <div class="card-head"><h2><i class="bi bi-sliders"></i> Sensitivity</h2></div>
-            <p class="help">How sure the checker must be before it counts an item as worn. Lower = finds more gear but may "see" gear that isn't there; higher = fewer mistakes but may miss real gear (more "missing" alerts). Best set from labelled site photos with eval.py.</p>
+            <div class="card-head"><h2><i class="bi bi-sliders"></i> Detection confidence</h2></div>
+            <p class="help">How sure the model must be before it reports a piece of equipment (the % on each box). Lower = finds more but may box things that aren't there; higher = fewer false boxes but may miss real equipment. Best set from labelled site photos with eval.py.</p>
             <div class="sliders" id="sliders"></div>
             <div class="slider" style="margin-top:18px">
-              <span>Smallest worker</span>
-              <input type="range" id="minPx" min="40" max="200" step="5" aria-label="Smallest worker to judge">
+              <span>Smallest person</span>
+              <input type="range" id="minPx" min="40" max="200" step="5" aria-label="Smallest person to judge for alerts">
               <output id="minPxOut"></output>
             </div>
-            <p class="help" style="margin-top:6px">Workers smaller than this (pixels tall, as the checker sees them) are "can't tell": their gear is too small to judge.</p>
+            <p class="help" style="margin-top:6px">People smaller than this (pixels tall, as the model sees them) never raise a missing-gear alert: their equipment is too small to judge. Their equipment is still detected and counted.</p>
           </div>
         </div>
         <div class="save-row">
           <button class="btn primary" id="saveCfg" type="button"><i class="bi bi-check2"></i> Save settings</button>
-          <span id="saveNote">Applies to the next photo checked.</span>
+          <span id="saveNote">Applies to the next photo or frame.</span>
           <span id="modelNote" style="margin-left:auto;color:var(--faint)"></span>
         </div>
       </section>
@@ -368,28 +339,26 @@
       <section data-pane="guide" hidden>
         <div class="guide">
           <div class="card">
-            <div class="card-head"><h2><i class="bi bi-patch-check"></i> What the results mean</h2></div>
-            <div class="legend">
-              <div><span><span class="chip good"><i class="bi bi-check-circle"></i> All OK</span></span><span>Every required item was seen on the worker.</span></div>
-              <div><span><span class="chip bad"><i class="bi bi-x-octagon"></i> Missing gear</span></span><span>A required item wasn't seen on a worker whose body part was clearly in view. Check the photo: gear can be hidden by pose or other objects.</span></div>
-              <div><span><span class="chip warn"><i class="bi bi-question-circle"></i> Can't tell</span></span><span>The worker is too small or far away, or the part of the body that needs the gear is out of the picture.</span></div>
-            </div>
+            <div class="card-head"><h2><i class="bi bi-bounding-box"></i> What the boxes mean</h2></div>
+            <p class="help">Every detection is boxed in its type's colour and labelled with the type and how sure the model is.</p>
+            <div class="legend" id="legend"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2><i class="bi bi-diagram-3"></i> How a photo is checked</h2></div>
+            <div class="card-head"><h2><i class="bi bi-diagram-3"></i> How detection works</h2></div>
             <ol class="steps">
-              <li><b>Find the workers</b> in the photo.</li>
-              <li><b>Find the safety gear</b>: hard hats, hi-vis vests, safety glasses, ear protection, gloves, boots.</li>
-              <li><b>Match gear to each worker</b> by where it sits: hats near the head, vests on the body, boots at the feet.</li>
-              <li><b>Compare with the required list</b> in Settings.</li>
+              <li><b>Find the people</b> in the picture.</li>
+              <li><b>Find the equipment</b>: hard hats, hi-vis vests, safety glasses, gloves, boots (ear protection with some models).</li>
+              <li><b>Match equipment to each person</b> by where it sits: hats near the head, vests on the body, boots at the feet.</li>
+              <li><b>Alerts (optional)</b>: a person without an item ticked in Settings gets a red box and an alert.</li>
+              <li><b>Video and cameras</b>: each person is followed while in view and logged once when they leave, with the equipment seen on them.</li>
             </ol>
           </div>
           <div class="card">
             <div class="card-head"><h2><i class="bi bi-camera"></i> Tips for good results</h2></div>
             <ol class="steps">
-              <li>Workers should fill at least about a sixth of the picture's height.</li>
+              <li>People should fill at least about a sixth of the picture's height.</li>
               <li>Cameras at head height or slightly above work best; straight down is hard.</li>
-              <li>Night and back-lit scenes are harder: expect more "can't tell".</li>
+              <li>Night and back-lit scenes are harder: expect less equipment found.</li>
             </ol>
           </div>
         </div>
@@ -398,14 +367,14 @@
   </div>
 </div>
 
-<dialog id="zoom"><img id="zoomImg" alt="Photo with workers marked, full size"></dialog>
+<dialog id="zoomDlg"><img id="zoomImg" alt="Picture with detections marked, full size"></dialog>
 
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
   const pad = (n) => String(n).padStart(2, "0");
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-  const TITLES = { check: "Checker", log: "Safety Log", settings: "Settings", guide: "How it works" };
+  const TITLES = { check: "Monitoring", log: "Events", settings: "Settings", guide: "Help" };
   let LABELS = {}, ITEMS = [], cfg = null;
   let logRows = [], todayRows = [], viewDay = today(), queue = [], busy = false, stopRequested = false;
   let feedFilter = "all", logFilter = "all";
@@ -417,14 +386,35 @@
   const timeOf = (r) => new Date(r.epoch * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const lower = (k) => (LABELS[k] || k).toLowerCase();
   const list = (ks) => ks.map(lower).join(", ");
-  function zoom(src) { $("zoomImg").src = src; $("zoom").showModal(); }
+  function zoom(src) { if (!src) return; $("zoomImg").src = src; $("zoomDlg").showModal(); }
 
-  const RESULT = {
-    violation: ["bad", "x-octagon", "Missing gear"], ok: ["good", "check-circle", "All OK"],
-    unclear: ["warn", "question-circle", "Can't tell"], nobody: ["dim", "person-slash", "Nobody found"],
-  };
-  const resultChip = (r) => chip(...RESULT[r.result]);
+  // Each detection type has one colour, the same on the boxes (ppe_detect.COLORS), tiles and chips.
+  const TYPE_COLOR = { Person: "#06b6d4", Hard_Hat: "#facc15", Reflective_Vest: "#ff8c00", Safety_Glasses: "#3b82f6",
+                       Ear_Muffs: "#a855f7", Gloves: "#34d399", Boots: "#8ca0b4" };
+  const ALERT_COLOR = "#ef4444";
+  const PLURAL = { Person: ["person", "people"], Hard_Hat: ["hard hat", "hard hats"], Reflective_Vest: ["hi-vis vest", "hi-vis vests"],
+                   Safety_Glasses: ["safety glasses", "safety glasses"], Ear_Muffs: ["ear protection", "ear protection"],
+                   Gloves: ["glove", "gloves"], Boots: ["safety boot", "safety boots"] };
+  const TILE = { Person: "People", Hard_Hat: "Hard hats", Reflective_Vest: "Hi-vis vests", Safety_Glasses: "Safety glasses",
+                 Ear_Muffs: "Ear protection", Gloves: "Gloves", Boots: "Safety boots" };
+  const TYPES = () => ["Person", ...ITEMS.filter((i) => i.supported !== false).map((i) => i.id)];
+  const typeName = (k) => k === "Person" ? "Person" : (LABELS[k] || k);
+  const count = (k, n) => `${n} ${(PLURAL[k] || [k, k])[n === 1 ? 0 : 1]}`;
+  function sw(k) { const s = el("span", "sw"); s.style.background = TYPE_COLOR[k] || "#cbd5e1"; return s; }
+  function typeChip(k, n) { const c = el("span", "chip type"); c.append(sw(k), document.createTextNode(n > 1 ? `${typeName(k)} ×${n}` : typeName(k))); return c; }
+  // What an event found, per type. Entries logged before per-type counts existed only have a list.
+  const ORDER = ["Person", "Hard_Hat", "Reflective_Vest", "Safety_Glasses", "Ear_Muffs", "Gloves", "Boots"];
+  const byType = (f) => Object.keys(f).filter((k) => f[k]).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+  const foundOf = (r) => r.found || { ...(r.people ? { Person: r.people } : {}), ...Object.fromEntries((r.items || []).map((k) => [k, 1])) };
+  const foundText = (r) => { const f = foundOf(r); const ks = byType(f);
+    return ks.length ? ks.map((k) => count(k, f[k])).join(" · ") : "Nothing detected"; };
+  const isAlert = (r) => r.kind === "alert" || (r.result === "violation" && r.kind !== "sighting");
   const gapText = (r) => Object.entries(r.gaps || {}).map(([k, n]) => (n > 1 ? `${n}× ` : "") + `no ${lower(k)}`).join(", ");
+  function eventChip(r) {
+    if (r.kind === "alert") return chip("bad", "exclamation-triangle", "Missing gear");
+    if (r.kind === "sighting") return chip("type", "person-bounding-box", "Person detected");
+    return chip("type", "image", "Photo");
+  }
 
   // ---- tabs: pages (#check #log #settings #guide) and the Checker's sources (#photos #video #camera; #webcam starts it) ----
   const SRC_OF_HASH = { photos: "photos", video: "video", webcam: "video", camera: "camera" };
@@ -439,7 +429,7 @@
       b.classList.toggle("active", on);
       if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
-    $("eyebrow").textContent = name === "check" && source !== "photos" ? `Checker · ${source === "video" ? "Video & webcam" : "Network camera"}` : TITLES[name];
+    $("eyebrow").textContent = name === "check" && source !== "photos" ? `Monitoring · ${source === "video" ? "Video & webcam" : "Network camera"}` : TITLES[name];
     if (src) setSource(src);
     const want = name === "check" && source !== "photos" ? source : name;
     if (location.hash !== "#" + want) history.replaceState(null, "", "#" + want);
@@ -477,9 +467,17 @@
 
   // ---- settings ----
   function renderSettings() {
-    const reqText = cfg.required.length
-      ? `Checks each worker for: ${list(cfg.required)}` : "No gear is required: tick items in Settings";
+    const detects = TYPES().map((k) => (TILE[k] || k).toLowerCase()).join(", ");
+    const reqText = `Detects ${detects}` + (cfg.alerts && cfg.required.length ? ` · alerts when no ${list(cfg.required).replace(/, ([^,]*)$/, " or $1")}` : "");
     document.querySelectorAll(".req-line").forEach((e) => { e.textContent = reqText; });
+    $("alertsOn").checked = !!cfg.alerts;
+    $("req").style.opacity = cfg.alerts ? "" : ".5";
+    $("legend").replaceChildren(...TYPES().map((k) => {
+      const d = el("div"); const c = el("span"); c.append(typeChip(k));
+      d.append(c, el("span", "", k === "Person" ? "A person. Under the box: \"Person\" and, on video, their number while they stay in view."
+        : `${typeName(k)}, with how sure the model is (e.g. "${typeName(k)} 87%").`)); return d;
+    }), (() => { const d = el("div"); const c = el("span"); c.append(chip("bad", "exclamation-triangle", "NO HARD HAT"));
+      d.append(c, el("span", "", "Red person box: required equipment wasn't seen on this person (only with missing-gear alerts on). Check the picture: equipment can be hidden by pose or other objects.")); return d; })());
     $("req").replaceChildren(...ITEMS.map((it) => {
       const l = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.value = it.id; cb.checked = cfg.required.includes(it.id);
       if (it.supported === false) { cb.disabled = true; cb.checked = false; l.style.opacity = ".55"; l.title = "The current detection model can't see this item yet"; }
@@ -487,7 +485,7 @@
       if (it.supported === false) l.append(el("small", "", "not in this model yet"));
       return l;
     }));
-    $("sliders").replaceChildren(...ITEMS.map((it) => {
+    $("sliders").replaceChildren(...ITEMS.filter((it) => it.supported !== false).map((it) => {
       const row = el("div", "slider"); const inp = el("input"); const out = el("output");
       inp.type = "range"; inp.min = "0.10"; inp.max = "0.95"; inp.step = "0.05"; inp.dataset.item = it.id;
       inp.value = cfg.thresholds[it.id]; inp.setAttribute("aria-label", `${it.label} sensitivity`);
@@ -503,11 +501,13 @@
   async function loadConfig() {
     const j = await (await fetch("/api/config", { cache: "no-store" })).json();
     cfg = j; ITEMS = j.items; LABELS = Object.fromEntries(j.items.map((i) => [i.id, i.label]));
-    renderSettings();
+    renderSettings(); renderAll();
   }
+  $("alertsOn").addEventListener("change", () => { $("req").style.opacity = $("alertsOn").checked ? "" : ".5"; });
   $("saveCfg").addEventListener("click", async () => {
     const body = {
       required: [...$("req").querySelectorAll("input:checked")].map((i) => i.value),
+      alerts: $("alertsOn").checked,
       thresholds: Object.fromEntries([...$("sliders").querySelectorAll("input")].map((i) => [i.dataset.item, +i.value])),
       min_person_px: +$("minPx").value,
       zoom: $("zoom").value,
@@ -516,8 +516,8 @@
       const r = await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error);
-      cfg = j; renderSettings();
-      $("saveNote").textContent = `Saved at ${new Date().toLocaleTimeString()}. Applies to the next photo checked.`;
+      cfg = j; renderSettings(); renderAll();
+      $("saveNote").textContent = `Saved at ${new Date().toLocaleTimeString()}. Applies to the next photo or frame.`;
     } catch (e) { toast("Couldn't save settings: " + e.message); }
   });
 
@@ -526,86 +526,75 @@
   async function run() {
     busy = true; stopRequested = false;
     let done = 0;
-    $("progress").hidden = false;
+    $("progress").hidden = false; $("runAll").disabled = true;
     while (queue.length && !stopRequested) {
       const item = queue.shift();
       const all = done + queue.length + 1;
-      $("progressText").textContent = all > 1 ? `Checking ${done + 1} of ${all}…` : "Checking…";
-      $("barFill").style.width = `${Math.round(100 * done / all)}%`;
+      $("progressText").textContent = all > 1 ? `Detecting ${done + 1} of ${all}…` : "Detecting…";
+      document.querySelectorAll(".thumb").forEach((b) => b.classList.toggle("sel", b.dataset.name === item.sample));
       try {
         const blob = item.blob || await (await fetch(item.url)).blob();
         const r = await fetch("/api/check?name=" + encodeURIComponent(item.name), {
           method: "POST", body: blob, headers: { "Content-Type": "application/octet-stream" } });
         const j = await r.json();
-        if (!r.ok) throw new Error(j.error || "The checker couldn't check that photo.");
+        if (!r.ok) throw new Error(j.error || "That photo couldn't be checked.");
         showResult(j);
         const { annotated, ms, size, ...entry } = j;
         todayRows = [entry, ...todayRows];
         if (viewDay === today()) logRows = todayRows;
         renderAll();
       } catch (e) {
-        toast(`${item.name}: ${e.message === "Failed to fetch" ? "the checker isn't running. Start it again and retry." : e.message}`);
+        toast(`${item.name}: ${e.message === "Failed to fetch" ? "the detection engine isn't running. Start it again and retry." : e.message}`);
       }
       done++;
     }
     queue = [];
-    $("progress").hidden = true;
+    $("progress").hidden = true; $("runAll").disabled = false;
     busy = false;
   }
+  // The viewer shows the photo with every detection boxed and labelled (drawn by the server).
   function showResult(j) {
-    const img = el("img"); img.src = j.annotated; img.alt = `${j.file} with workers marked`;
+    const img = el("img"); img.src = j.annotated; img.alt = `${j.file}: ${foundText(j)}`;
+    img.title = `${j.file} · ${foundText(j)}` + (j.missing ? ` · ${gapText(j)}` : "");
     img.addEventListener("click", () => zoom(j.annotated));
     $("stage").replaceChildren(img);
-    const m = (ic, t) => { const s = el("span"); s.append(icon(ic), document.createTextNode(t)); return s; };
-    $("meta").replaceChildren(m("file-earmark-image", j.file), m("aspect-ratio", `${j.size[0]}×${j.size[1]}`), m("stopwatch", `${(j.ms / 1000).toFixed(1)} s`));
-    const box = $("workers"); box.replaceChildren();
-    if (!j.workers.length) { box.append(el("div", "empty", "No workers found in this photo.")); return; }
-    j.workers.forEach((w, i) => {
-      const row = el("div", "worker " + w.status);
-      row.append(el("span", "who", `Worker ${i + 1}`));
-      if (w.status === "ok") row.append(chip("good", "check-circle", "All required gear"));
-      if (w.status === "missing") w.missing.forEach((k) => row.append(chip("bad", "x-octagon", "No " + lower(k))));
-      if (w.status === "unclear") row.append(chip("warn", "question-circle", "Can't tell"));
-      w.wearing.forEach((k) => row.append(chip("dim", null, LABELS[k] || k)));
-      if (w.status === "unclear") row.append(el("div", "why", w.unseen.length
-        ? `Can't see where the ${list(w.unseen)} would be (out of the picture).`
-        : "Too small or far away to judge the gear."));
-      box.append(row);
-    });
   }
 
-  // ---- inputs ----
+  // ---- inputs: upload, drop or paste onto the viewer ----
+  const asItems = (files) => files.map((f, i) => ({ name: f.name && f.name !== "image.png" ? f.name : `pasted-${Date.now()}-${i}.png`, blob: f }));
   $("pick").addEventListener("click", () => $("file").click());
-  $("file").addEventListener("change", (ev) => { enqueue([...ev.target.files].map((f) => ({ name: f.name, blob: f }))); ev.target.value = ""; });
-  const drop = $("drop");
+  $("file").addEventListener("change", (ev) => { enqueue(asItems([...ev.target.files])); ev.target.value = ""; });
+  const drop = $("stage");
   ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
   drop.addEventListener("drop", (e) => {
     const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
     if (!files.length) return toast("Those files aren't pictures.");
-    enqueue(files.map((f) => ({ name: f.name, blob: f })));
+    enqueue(asItems(files));
   });
   document.addEventListener("paste", (e) => {
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
-    if (files.length) { showTab("check"); enqueue(files.map((f, i) => ({ name: f.name && f.name !== "image.png" ? f.name : `pasted-${Date.now()}-${i}.png`, blob: f }))); }
+    if (files.length) { showTab("photos"); enqueue(asItems(files)); }
   });
   $("stop").addEventListener("click", () => { stopRequested = true; $("progressText").textContent = "Stopping after this photo…"; });
-  $("zoom").addEventListener("click", () => $("zoom").close());
+  $("zoomDlg").addEventListener("click", () => $("zoomDlg").close());
 
   let samples = [];
+  const sampleItem = (name) => ({ name, sample: name, url: `/api/sample/${encodeURIComponent(name)}` });
   fetch("/api/samples").then((r) => r.json()).then((j) => {
     samples = j.samples || [];
     if (!samples.length) return;
-    $("sampleBlock").hidden = false;
+    $("runAll").hidden = false;
     for (const name of samples) {
-      const b = el("button"); b.type = "button"; b.title = `Check ${name}`;
-      b.setAttribute("aria-label", `Check sample photo ${name}`);
-      b.style.backgroundImage = `url("/api/sample/${encodeURIComponent(name)}")`;
-      b.addEventListener("click", () => enqueue([{ name, url: `/api/sample/${encodeURIComponent(name)}` }]));
+      const b = el("button", "thumb"); b.type = "button"; b.title = name; b.dataset.name = name;
+      b.setAttribute("aria-label", `Detect equipment in sample photo ${name}`);
+      const im = el("img"); im.src = `/api/sample/${encodeURIComponent(name)}`; im.alt = ""; im.loading = "lazy";
+      b.append(im);
+      b.addEventListener("click", () => enqueue([sampleItem(name)]));
       $("samples").append(b);
     }
   }).catch(() => {});
-  $("runAll").addEventListener("click", () => enqueue(samples.map((name) => ({ name, url: `/api/sample/${encodeURIComponent(name)}` }))));
+  $("runAll").addEventListener("click", () => enqueue(samples.map(sampleItem)));
 
   // ---- log ----
   async function fetchDay(day) { return (await fetch(`/api/log?day=${encodeURIComponent(day)}`, { cache: "no-store" })).json(); }
@@ -619,10 +608,11 @@
   async function loadLog(day) {
     viewDay = day;
     if (day === today()) { logRows = todayRows; renderAll(); return; }
-    try { logRows = (await fetchDay(day)).entries || []; } catch { logRows = []; toast("Couldn't load the log: is the checker running?"); }
+    try { logRows = (await fetchDay(day)).entries || []; } catch { logRows = []; toast("Couldn't load events: is the detection engine running?"); }
     renderAll();
   }
-  const pass = (r, f) => f === "all" || r.result === f || (f === "unclear" && r.result === "nobody");
+  const pass = (r, f) => f === "all" || (f === "alerts" && isAlert(r)) || (f === "detections" && r.kind !== "alert")
+    || (f === "photo" && (r.kind || "photo") === "photo") || (f === "live" && r.kind && r.kind !== "photo");
   // Where a log entry came from: the photo's name, or e.g. "Webcam · worker #3" for a live alert.
   function whereText(r) {
     if (!r.source || r.source === "photo") return r.file;
@@ -630,54 +620,92 @@
     // webcam / camera names already start with "Webcam" / "Camera"; a video's name is the file name
     let s = (r.file || "").startsWith(label) ? r.file : `${label} ${r.file || ""}`.trim();
     if (r.video_time != null) s += ` at ${Math.floor(r.video_time / 60)}:${pad(Math.floor(r.video_time % 60))}`;
-    return r.track ? `${s} · worker #${r.track}` : s;
+    const n = r.person ?? r.track;
+    return n ? `${s} · person ${n}` : s;
+  }
+
+  // Chips for what an event found: one per type, in that type's box colour.
+  function foundChips(r) {
+    const box = el("div", "chips"); const f = foundOf(r);
+    const ks = byType(f);
+    if (!ks.length) box.append(el("span", "sub", "Nothing detected"));
+    for (const k of ks) box.append(typeChip(k, f[k]));
+    return box;
+  }
+  function alertChips(r) {
+    const box = el("div", "chips");
+    for (const [k, n] of Object.entries(r.gaps || {})) box.append(chip("bad", null, (n > 1 ? `${n}× ` : "") + "No " + lower(k)));
+    for (const k of r.alerted || []) box.append(chip("bad", null, "Was alerted: no " + lower(k)));
+    return box;
+  }
+  function pictureEl(r, cls) {
+    if (!r.picture) { const ph = el("div", cls || ""); ph.style.cssText = "width:96px;height:60px;border-radius:8px;background:#000"; return ph; }
+    const im = el("img", cls || ""); im.src = r.picture; im.alt = `${EVENT_NAME(r)}: ${foundText(r)}`; im.loading = "lazy";
+    return im;
+  }
+  const EVENT_NAME = (r) => r.kind === "alert" ? "Missing-gear alert" : r.kind === "sighting" ? "Person detected" : "Photo";
+
+  function renderKpis() {
+    // Detections per type today: photos count every box, video / cameras count each person once
+    // (when they leave the view) with the equipment seen on them. Alerts: workers without required gear.
+    const tot = {};
+    for (const r of todayRows) {
+      if (r.kind === "alert") continue;
+      for (const [k, n] of Object.entries(foundOf(r))) tot[k] = (tot[k] || 0) + n;
+    }
+    const tiles = TYPES().map((k) => {
+      const d = el("div", "kpi"); const b = el("b", "", String(tot[k] || 0)); const s = el("span");
+      s.append(sw(k), document.createTextNode(TILE[k] || k)); d.append(b, s); return d;
+    });
+    const alerts = todayRows.reduce((a, r) => a + (r.kind === "alert" ? 1 : (r.kind || "photo") === "photo" ? (r.missing || 0) : 0), 0);
+    if (cfg?.alerts || alerts) {
+      const d = el("div", "kpi red"); const s = el("span");
+      s.append(sw("x"), document.createTextNode("Missing-gear alerts")); s.firstChild.style.background = ALERT_COLOR;
+      d.append(el("b", "", String(alerts)), s); tiles.push(d);
+    }
+    $("kpis").replaceChildren(...tiles);
+    return alerts;
   }
 
   function renderAll() {
-    // Photos log every worker; live sources only log alerts (a worker missing gear), so the
-    // worker / OK / can't-tell tiles count photos, and "missing gear" adds the live alerts.
-    const photos = todayRows.filter((r) => r.kind !== "alert"), live = todayRows.length - photos.length;
-    const sum = (rows, k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
-    $("kPeople").textContent = sum(photos, "people");
-    $("kOk").textContent = sum(photos, "ok");
-    $("kMissing").textContent = sum(photos, "missing") + live;
-    $("kMissingNote").textContent = live ? `incl. ${live} live alert${live === 1 ? "" : "s"}` : "";
-    $("kUnclear").textContent = sum(photos, "unclear");
-    $("pillToday").textContent = `${todayRows.length} checked`;
-    const viol = todayRows.filter((r) => r.result === "violation").length;
-    $("navBadge").hidden = !viol; $("navBadge").textContent = viol;
+    if (!ITEMS.length) return;
+    const alerts = renderKpis();
+    $("pillToday").textContent = `${todayRows.length} event${todayRows.length === 1 ? "" : "s"}`;
+    $("navBadge").hidden = !alerts; $("navBadge").textContent = alerts;
     $("topExport").href = `/api/log/export?day=${today()}&format=csv`;
 
     const feed = $("feed"); feed.replaceChildren();
     const fr = todayRows.filter((r) => pass(r, feedFilter)).slice(0, 40);
-    if (!fr.length) feed.append(el("div", "empty", todayRows.length ? "Nothing matches this filter." : "Nothing checked yet today."));
+    if (!fr.length) feed.append(el("div", "empty", todayRows.length ? "Nothing matches this filter." : "No events yet today."));
     for (const r of fr) {
-      const it = el("div", "item " + r.result);
-      const im = el("img"); im.src = r.picture; im.alt = `Checked photo ${r.file}`; im.loading = "lazy";
+      const it = el("div", "item" + (isAlert(r) ? " alert" : r.result === "nobody" ? " nobody" : ""));
       const body = el("div"); const row1 = el("div", "row1");
-      row1.append(resultChip(r));
-      if (r.people) row1.append(el("span", "sub", `${r.people} worker${r.people > 1 ? "s" : ""}`));
-      body.append(row1, el("div", "sub", (gapText(r) ? gapText(r) + " · " : "") + `${timeOf(r)} · ${whereText(r)}`));
-      it.append(im, body);
+      row1.append(eventChip(r));
+      body.append(row1, isAlert(r) && r.kind === "alert" ? alertChips(r) : foundChips(r));
+      if (r.kind !== "alert" && r.missing) body.append(alertChips(r));
+      body.append(el("div", "sub", `${timeOf(r)} · ${whereText(r)}`));
+      it.append(pictureEl(r), body);
       it.addEventListener("click", () => zoom(r.picture));
       feed.append(it);
     }
 
     const q = $("logSearch").value.trim().toLowerCase();
-    const rows = logRows.filter((r) => pass(r, logFilter) && (!q || r.file.toLowerCase().includes(q)));
+    const hay = (r) => `${whereText(r)} ${foundText(r)} ${gapText(r)} ${EVENT_NAME(r)}`.toLowerCase();
+    const rows = logRows.filter((r) => pass(r, logFilter) && (!q || hay(r).includes(q)));
     const tb = $("logBody"); tb.replaceChildren();
     if (!rows.length) {
-      const tr = el("tr"); const td = el("td", "empty", logRows.length ? "Nothing matches." : "Nothing checked on this day.");
+      const tr = el("tr"); const td = el("td", "empty", logRows.length ? "Nothing matches." : "No events on this day.");
       td.colSpan = 6; tr.append(td); tb.append(tr);
     }
     for (const r of rows.slice(0, 500)) {
       const tr = el("tr");
-      const pic = el("td", "col-pic"); const im = el("img"); im.src = r.picture; im.alt = `Checked photo ${r.file}`; im.loading = "lazy";
+      const pic = el("td", "col-pic"); const im = pictureEl(r);
       im.addEventListener("click", () => zoom(r.picture)); pic.append(im);
-      const st = el("td"); st.append(resultChip(r));
-      const wk = el("td", "", r.people ? `${r.ok} of ${r.people} OK` + (r.unclear ? ` · ${r.unclear} can't tell` : "") : "-");
+      const st = el("td"); st.append(eventChip(r));
+      const det = el("td"); det.append(r.kind === "alert" ? el("span", "sub", "-") : foundChips(r));
+      const al = el("td"); const ac = alertChips(r); if (ac.childNodes.length) al.append(ac); else al.textContent = "-";
       const where = el("td", "file col-photo", whereText(r)); where.title = whereText(r);
-      tr.append(pic, st, wk, el("td", "", gapText(r) || "-"), el("td", "time", timeOf(r)), where);
+      tr.append(pic, st, det, al, el("td", "time", timeOf(r)), where);
       tb.append(tr);
     }
     $("logCount").textContent = rows.length ? `${rows.length} of ${logRows.length} on ${viewDay === today() ? "today" : viewDay}` + (rows.length > 500 ? " (first 500 shown; export for all)" : "") : "";
@@ -700,9 +728,6 @@
   const SRC_TEXT = { photo: "Photo", video: "Video", webcam: "Webcam", camera: "Camera" };
   const newSession = () => "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const STATUS_COLOR = { ok: "#22c55e", missing: "#ef4444", unclear: "#f59e0b" };
-  const ITEM_COLOR = { Hard_Hat: "#facc15", Reflective_Vest: "#ff8c00", Safety_Glasses: "#3b82f6", Ear_Muffs: "#a855f7",
-                       Gloves: "#34d399", Boots: "#8ca0b4" };
 
   function setSource(src) {
     if (src === source) return;
@@ -740,44 +765,59 @@
     todayRows = fresh.concat(todayRows);
     if (viewDay === today()) logRows = todayRows;
     renderAll();
-    for (const e of entries) toast(`${SRC_TEXT[e.source] || "Live"}: worker #${e.track} has ${gapText(e)}`);
-    beep("alert");
+    const alerts = entries.filter((e) => e.kind === "alert");
+    for (const e of alerts) toast(`${SRC_TEXT[e.source] || "Live"}: person ${e.person ?? e.track} has ${gapText(e)}`);
+    if (alerts.length) beep("alert");
   }
 
-  // Draw a frame with the result: workers (green / red / amber) and the gear found.
-  function drawResult(canvas, srcCanvas, res) {
-    const w = srcCanvas.width, h = srcCanvas.height;
+  // Draw a frame like the server does (ppe_detect.draw): every detection boxed in its type's colour and
+  // labelled "Hard hat 87%"; people "Person 3" under the box, red "NO HARD HAT" when missing required gear.
+  function textOn(hex) { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 150 ? "#141414" : "#fff"; }
+  function tag(ctx, text, x, y, col, fs, below, w, h) {
+    const tw = ctx.measureText(text).width, th = fs + 6;
+    let bottom = below ? y + th : y; bottom = Math.min(h, Math.max(th, bottom));
+    x = Math.max(0, Math.min(x, w - tw - 10));
+    ctx.fillStyle = col; ctx.fillRect(x, bottom - th, tw + 10, th);
+    ctx.fillStyle = textOn(col); ctx.fillText(text, x + 5, bottom - 5);
+  }
+  // src = a canvas or the playing <video>; res = the latest check (null before the first one).
+  function drawResult(canvas, src, res) {
+    const w = src.videoWidth || src.width, h = src.videoHeight || src.height;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const ctx = canvas.getContext("2d");
-    ctx.drawImage(srcCanvas, 0, 0);
-    const lw = Math.max(2, Math.round(Math.max(w, h) / 500)), fs = Math.max(12, Math.round(Math.max(w, h) / 70));
-    ctx.font = `600 ${fs}px Inter, "Segoe UI", sans-serif`;
-    for (const it of res.items) {
-      const [x1, y1, x2, y2] = it.box;
-      ctx.strokeStyle = ITEM_COLOR[it.item] || "#cbd5e1"; ctx.lineWidth = Math.max(1, lw - 1);
-      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-    }
+    ctx.drawImage(src, 0, 0, w, h);
+    if (!res) return;
+    const lw = Math.max(2, Math.round(Math.max(w, h) / 500)), fs = Math.max(13, Math.round(Math.max(w, h) / 60));
     for (const p of res.workers) {
-      const [x1, y1, x2, y2] = p.box, col = STATUS_COLOR[p.status];
+      const [x1, y1, x2, y2] = p.box, bad = p.status === "missing", col = bad ? ALERT_COLOR : TYPE_COLOR.Person;
       ctx.strokeStyle = col; ctx.lineWidth = lw + 1; ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-      const text = (p.status === "missing" ? "NO " + p.missing.map((k) => (LABELS[k] || k).toUpperCase()).join(", ")
-        : p.status === "unclear" ? "CAN'T TELL" : "OK") + (p.track ? `  #${p.track}` : "");
-      const tw = ctx.measureText(text).width, th = fs + 6, ty = Math.max(th, y1);
-      ctx.fillStyle = col; ctx.fillRect(x1, ty - th, tw + 10, th);
-      ctx.fillStyle = "#fff"; ctx.fillText(text, x1 + 5, ty - 5);
+      ctx.font = `600 ${fs}px Inter, "Segoe UI", sans-serif`;
+      const text = (bad ? "NO " + p.missing.map((k) => (LABELS[k] || k).toUpperCase()).join(", ") : "Person") + (p.number ? ` ${p.number}` : "");
+      tag(ctx, text, x1, y2, col, fs, true, w, h);
+    }
+    for (const it of res.items) {
+      const [x1, y1, x2, y2] = it.box, col = TYPE_COLOR[it.item] || "#cbd5e1";
+      ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+      ctx.font = `600 ${Math.round(fs * 0.9)}px Inter, "Segoe UI", sans-serif`;
+      tag(ctx, `${typeName(it.item)} ${Math.round(it.score * 100)}%`, x1, y1, col, Math.round(fs * 0.9), false, w, h);
     }
   }
   function nowText(res, alerts) {
-    const c = res.counts;
-    return `<span>In view: <b>${c.people}</b> worker${c.people === 1 ? "" : "s"}</span>` +
-      `<span style="color:#34d399">${c.ok} OK</span><span style="color:#f87171">${c.missing} missing gear</span>` +
-      `<span style="color:#fbbf24">${c.unclear} can't tell</span><span>Alerts so far: <b>${alerts}</b></span>` +
-      `<span>${(res.ms / 1000).toFixed(2)} s per check</span>`;
+    const f = res.found || {};
+    const parts = TYPES().filter((k) => f[k]).map((k) => `<span><span class="sw" style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;background:${TYPE_COLOR[k]}"></span>${count(k, f[k])}</span>`);
+    return `<span>In view now:</span>${parts.join("") || "<span>nothing detected</span>"}` +
+      (res.counts.missing ? `<span style="color:#f87171">${res.counts.missing} missing gear</span>` : "") +
+      (cfg?.alerts ? `<span>Alerts so far: <b>${alerts}</b></span>` : "") +
+      `<span>${(res.ms / 1000).toFixed(2)} s per frame</span>`;
   }
 
-  /* ---- video file / webcam: the browser plays it, frames go to /api/frame ---- */
+  /* ---- video file / webcam: the browser plays it, frames go to /api/frame ----
+     Paced like Scene Intelligence: a frame is checked CHECK_FPS times a second (a slower check runs
+     back to back with a short pause), while the picture is redrawn at the screen's rate with the
+     latest boxes on it, so the video stays smooth and the boxes step 3 times a second. */
+  const CHECK_FPS = 3;
   const video = $("video"), vid = { session: null, webcam: false, stream: null, name: "", alerts: 0, dark: 0, token: 0,
-    staging: document.createElement("canvas") };
+    staging: document.createElement("canvas"), res: null };
   function videoUI(on, name) {
     $("videoOut").hidden = !on; $("videoBadge").hidden = !on; $("videoEmpty").hidden = on; $("videoNow").hidden = !on;
     $("videoStop").disabled = !on; $("videoName").textContent = name || "Play a recording or use this computer's camera.";
@@ -792,7 +832,9 @@
     try { await video.play(); } catch (e) { $("videoErr").textContent = "This video can't be played in the browser. Try an MP4 (H.264) file."; $("videoErr").hidden = false; return; }
     videoUI(true, name);
     $("videoBadge").classList.remove("paused"); $("videoBadge").textContent = "Live · checking";
-    videoLoop(++vid.token);
+    vid.res = null;
+    const token = ++vid.token;
+    videoLoop(token); paintLoop(token);
   }
   // A covered, switched-off or busy camera delivers black frames rather than an error: say so.
   const probe = document.createElement("canvas"); probe.width = 32; probe.height = 18;
@@ -803,9 +845,18 @@
     return s / (d.length / 4) / 3 < 6;
   }
   const toBlob = (c) => new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+  // The picture: every new video frame with the latest boxes (they belong to a frame at most ~1/3 s older).
+  const paint = () => { if (video.videoWidth) drawResult($("videoOut"), video, vid.res); };
+  function paintLoop(token) {
+    if (token !== vid.token) return;
+    paint();
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(() => paintLoop(token));
+    else requestAnimationFrame(() => paintLoop(token));
+  }
   async function videoLoop(token) {
     while (token === vid.token && !video.paused && !video.ended) {
       if (!video.videoWidth) { await sleep(50); continue; }
+      const tick0 = performance.now();
       const s = vid.staging; s.width = video.videoWidth; s.height = video.videoHeight;
       s.getContext("2d").drawImage(video, 0, 0);
       if (vid.webcam) {
@@ -820,21 +871,28 @@
         const r = await fetch(`/api/frame?session=${vid.session}&t=${t.toFixed(3)}&source=${src}&name=${encodeURIComponent(vid.name)}`,
           { method: "POST", body: await toBlob(s), headers: { "Content-Type": "image/jpeg" } });
         const res = await r.json();
-        if (!r.ok) throw new Error(res.error || "The checker couldn't check this frame.");
+        if (!r.ok) throw new Error(res.error || "This frame couldn't be checked.");
         if (token !== vid.token) break;
-        drawResult($("videoOut"), s, res);
-        vid.alerts += res.entries.length; addEntries(res.entries);
+        vid.res = res; paint();
+        vid.alerts += res.entries.filter((e) => e.kind === "alert").length; addEntries(res.entries);
         $("videoNow").innerHTML = nowText(res, vid.alerts);
-        $("videoBadge").textContent = res.counts.missing ? `Live · ${res.counts.missing} missing gear` : "Live · checking";
+        $("videoBadge").textContent = res.counts.missing ? `Live · ${res.counts.missing} missing gear` : "Live · detecting";
       } catch (e) {
-        toast(e.message === "Failed to fetch" ? "The checker isn't running. Start it again with start.bat." : e.message);
+        toast(e.message === "Failed to fetch" ? "The detection engine isn't running. Start it again with start.bat." : e.message);
         await sleep(1000);
       }
+      await sleep(Math.max(20, 1000 / CHECK_FPS - (performance.now() - tick0)));   // steady 3 checks a second
     }
-    if (token === vid.token && video.ended) { $("videoBadge").textContent = "Finished"; $("videoBadge").classList.add("paused"); }
+    if (token === vid.token && video.ended) { $("videoBadge").textContent = "Finished"; $("videoBadge").classList.add("paused"); endVideoSession(); }
+  }
+  // Playback over: whoever was still in view is logged as seen (with the equipment detected on them).
+  async function endVideoSession() {
+    const sid = vid.session; vid.session = null;
+    if (!sid) return;
+    try { const j = await (await fetch("/api/end?session=" + sid, { method: "POST" })).json(); addEntries(j.entries); } catch {}
   }
   function stopVideo() {
-    vid.token++; video.pause();
+    vid.token++; video.pause(); endVideoSession();
     if (vid.stream) { vid.stream.getTracks().forEach((t) => t.stop()); vid.stream = null; }
     if (video.src.startsWith("blob:")) URL.revokeObjectURL(video.src);
     $("videoStop").disabled = true;
@@ -873,7 +931,7 @@
   const fmtTime = (sec) => { const d = new Date(sec * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
   const fmtDur = (sec) => sec < 60 ? `${Math.round(sec)} s` : `${Math.floor(sec / 60)} min ${Math.round(sec % 60)} s`;
   function streamUrl(resume) {
-    const p = new URLSearchParams({ src: strm.src, session: strm.session, every: $("streamEvery").value });
+    const p = new URLSearchParams({ src: strm.src, session: strm.session });
     if (resume) p.set("resume", "1");
     return "/stream?" + p.toString();
   }
@@ -893,12 +951,12 @@
     if (state === "reconnecting" || state === "stale") {
       if (prev !== "reconnecting" && prev !== "stale") { strm.lostAt = cam.state === "reconnecting" ? cam.since : now - cam.last_frame_age; strm.alarmAt = 0; }
       showLost(state === "stale" ? `No picture from the camera since ${fmtTime(strm.lostAt)}. Checking the connection…`
-        : `Lost at ${fmtTime(strm.lostAt)} (${fmtDur(now - strm.lostAt)} ago). Reconnecting automatically, attempt ${cam.attempt}. Workers can't be checked until it's back.`);
+        : `Lost at ${fmtTime(strm.lostAt)} (${fmtDur(now - strm.lostAt)} ago). Reconnecting automatically, attempt ${cam.attempt}. Nothing is detected until it's back.`);
       if (now - strm.alarmAt > 60) { beep("lost"); strm.alarmAt = now; }   // repeats every minute until silenced or back
     } else if (state === "live") {
       if (prev === "reconnecting" || prev === "stale") {
         $("camAlert").hidden = true;
-        $("camOk").textContent = `Camera back at ${fmtTime(cam.since)}, after ${fmtDur(cam.since - strm.lostAt)} without a signal. Checking workers again.`;
+        $("camOk").textContent = `Camera back at ${fmtTime(cam.since)}, after ${fmtDur(cam.since - strm.lostAt)} without a signal. Detecting again.`;
         $("camOk").hidden = false; clearTimeout(strm.okTimer); strm.okTimer = setTimeout(() => { $("camOk").hidden = true; }, 15000);
         beep("back");
       }
@@ -910,7 +968,7 @@
     }
     const notes = [];
     if (cam.drops) notes.push(`Signal dropped ${cam.drops} time${cam.drops === 1 ? "" : "s"} since connecting.`);
-    notes.push(`Alerts so far: ${strm.alerts}.`);
+    notes.push(`People logged so far: ${strm.people}.` + (cfg?.alerts ? ` Missing-gear alerts: ${strm.alerts}.` : ""));
     $("camNote").textContent = notes.join(" "); $("camNote").hidden = false;
     strm.state = state;
   }
@@ -918,7 +976,7 @@
     const src = $("streamSrc").value.trim();
     if (!src) { $("streamErr").textContent = "Enter the camera's address first."; $("streamErr").hidden = false; return; }
     stopStream();
-    Object.assign(strm, { session: newSession(), since: 0, src, state: null, failures: 0, alerts: 0 });
+    Object.assign(strm, { session: newSession(), since: 0, src, state: null, failures: 0, alerts: 0, people: 0 });
     $("streamErr").hidden = true;
     try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); } catch {}   // unlock sound with this click
     const img = $("streamImg");
@@ -933,9 +991,10 @@
     strm.poll = setInterval(async () => {
       try {
         const r = await (await fetch(`/api/events?session=${strm.session}&since=${strm.since}`, { cache: "no-store" })).json();
-        strm.since = r.next; strm.alerts += r.entries.length; addEntries(r.entries); onCamera(r.camera); strm.failures = 0;
+        strm.since = r.next; strm.alerts += r.entries.filter((e) => e.kind === "alert").length; strm.people += r.entries.filter((e) => e.kind === "sighting").length;
+        addEntries(r.entries); onCamera(r.camera); strm.failures = 0;
       } catch {
-        if (++strm.failures === 4) showLost("The checker isn't responding. Check that it's still running (start.bat).");
+        if (++strm.failures === 4) showLost("The detection engine isn't responding. Check that it's still running (start.bat).");
       }
     }, 700);
   });
@@ -956,7 +1015,7 @@
   const startHash = location.hash;
   showTab(startHash.slice(1));
   if (startHash === "#webcam") startWebcam();   // kiosk shortcut, like the License Plate Reader
-  loadConfig().catch(() => toast("Couldn't load settings: is the checker running?"))
+  loadConfig().catch(() => toast("Couldn't load settings: is the detection engine running?"))
     .then(loadToday).then(() => loadLog(today()));
 })();
 </script>
