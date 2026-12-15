@@ -19,6 +19,13 @@ API:     GET  /api/health
          POST /api/end?session=               playback stopped: log everyone still in view
          GET  /stream?src=&session=[&resume=1]   MJPEG of a network camera (rtsp://...) or a
                                               video file on this PC, checked and marked server-side
+         GET  /stream?nx=<camera id>&name=&session=   a camera through the NX server (no address/login)
+  NX Witness (ppe_nx.py, same as the Pallet Box Counter):
+         GET  /api/nx[?check=1]               is NX there, the saved login (never the password)
+         POST /api/nx                         JSON {url, user, password}: test the login, then save it
+         POST /api/nx/forget                  remove the saved login
+         GET  /api/nx/cameras                 the NX server's cameras
+         GET  /api/nx/thumb?id=               a still of one camera (for the picker)
          GET  /api/events?session=&since=N    alerts of a /stream session + "camera" signal state
                                               (live | reconnecting | ended, drops, attempt, last_frame_age)
 
@@ -53,6 +60,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from ppe_detect import CONFIG_FILE, ITEM_ORDER, LABELS, PPEChecker, draw, load_config, save_config  # noqa: E402
 import ppe_live  # noqa: E402
+import ppe_nx  # noqa: E402
 from ppe_live import SOURCES, Grabber, close_up, get_session, lost_frame, safe_source_name  # noqa: E402
 
 WEB = ROOT / "web"
@@ -70,6 +78,16 @@ CTYPES = {".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "f
           ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8"}
 
 CHECKER: PPEChecker | None = None
+_NX: ppe_nx.Nx | None = None
+THUMBS: dict[str, tuple[float, bytes]] = {}     # NX camera pictures for the picker, kept 30 s
+
+
+def nx() -> ppe_nx.Nx:
+    """The NX Witness connection; its login is kept in nx_login.json next to records/."""
+    global _NX
+    if _NX is None:
+        _NX = ppe_nx.Nx(Path(DATA) / "nx_login.json")
+    return _NX
 CHECK_LOCK = threading.Lock()
 LOG_LOCK = threading.Lock()
 
@@ -423,6 +441,23 @@ class Handler(BaseHTTPRequestHandler):
             if cam:
                 cam["last_frame_age"] = round(time.time() - cam.pop("last_frame"), 1)
             return self.send_json({"entries": sess.entries[since:], "next": len(sess.entries), "camera": cam})
+        if path == "/api/nx":
+            return self.send_json(nx().status(check_login=q.get("check") == "1"))
+        if path in ("/api/nx/cameras", "/api/nx/thumb"):
+            if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+                return self.send_json({"error": "forbidden"}, 403)
+            try:
+                if path == "/api/nx/cameras":
+                    return self.send_json({"cameras": nx().cameras(), **nx().status()})
+                cid = ppe_nx.camera_id(q.get("id", ""))
+                if not cid:
+                    return self.send_json({"error": "bad camera id"}, 400)
+                hit = THUMBS.get(cid)
+                if not hit or time.time() - hit[0] > 30:
+                    hit = THUMBS[cid] = (time.time(), nx().thumbnail(cid))
+                return self.send_bytes(hit[1], "image/jpeg")
+            except ppe_nx.NxError as e:
+                return self.send_json({"error": str(e), "code": e.code}, 502 if e.code == "unreachable" else 400)
         if path == "/stream":
             # An <img> on another website could otherwise make this PC open cameras or files.
             if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
@@ -436,25 +471,35 @@ class Handler(BaseHTTPRequestHandler):
         while the viewer sees "signal lost"; a file is played in real time (FilePlayer). Like Scene
         Intelligence, a Ticker checks the newest frame CHECK_FPS times a second and the viewer gets the
         newest picture PREVIEW_FPS times a second with the latest boxes on it. resume=1 re-attaches a
-        viewer to the same session."""
-        src = q.get("src", "").strip()
+        viewer to the same session. nx=<camera id> = a camera on the NX server: the address and the
+        login come from the server side (ppe_nx), never from the page."""
         sid = q.get("session", "")
         if not SID_RE.match(sid):
             return self.send_json({"error": "bad session"}, 400)
-        if not src or not ppe_live.stream_source_ok(src):
-            return self.send_json({"error": "Enter a camera address (rtsp://...) or the path of a video file."}, 400)
+        nx_id = ppe_nx.camera_id(q.get("nx", ""))
+        if nx_id:
+            if not nx().user:
+                return self.send_json({"error": "Log in to NX Witness in Settings first."}, 400)
+            src = nx().stream_url(nx_id)
+            label = re.sub(r"[\r\n\"<>\\]", "", q.get("name", ""))[:80] or nx_id[:8]
+            name = f"NX · {label}"
+        else:
+            src = ppe_live.with_nx_login(q.get("src", "").strip())
+            if not src or not ppe_live.stream_source_ok(src):
+                return self.send_json({"error": "Enter a camera address (rtsp://...) or the path of a video file."}, 400)
+            name = safe_source_name(src)
         resume = q.get("resume") == "1"
         cap = ppe_live.open_capture(src)
         if cap is None or not cap.isOpened():
             if cap is not None:
                 cap.release()
-            return self.send_json({"error": f"Can't open {safe_source_name(src)}"}, 400)
+            return self.send_json({"error": f"Can't open {name}"}, 400)
         sess = get_session(sid, fresh=not resume)
         sess.gen += 1
         gen = sess.gen
         live = "://" in src
         sess.source = "camera" if live else "video"
-        sess.source_name = safe_source_name(src)
+        sess.source_name = name
         now = time.time()
         cam = sess.camera if resume and sess.camera else {"drops": 0, "outages": []}
         cam.update(state="live", since=now, attempt=0, last_frame=now, live=live)
@@ -556,6 +601,25 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError, json.JSONDecodeError) as e:
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json(public_config())
+        if u.path in ("/api/nx", "/api/nx/forget"):
+            if "application/json" not in (self.headers.get("Content-Type") or ""):
+                return self.send_json({"error": "JSON only"}, 415)
+            if not 0 < n <= 16 * 1024:
+                return self.send_json({"error": "bad body"}, 400)
+            try:
+                body = json.loads(self.rfile.read(n))
+                if not isinstance(body, dict):
+                    raise ValueError("bad body")
+                THUMBS.clear()
+                if u.path == "/api/nx/forget":
+                    return self.send_json(nx().forget())
+                pw = body.get("password")
+                st = nx().save(str(body.get("url") or ""), str(body.get("user") or ""), str(pw) if pw else None)
+                return self.send_json({**st, "logged_in": True})
+            except ppe_nx.NxError as e:
+                return self.send_json({"error": str(e), "code": e.code}, 400)
+            except (ValueError, json.JSONDecodeError) as e:
+                return self.send_json({"error": str(e)}, 400)
         q = {k: v[-1] for k, v in parse_qs(u.query).items()}
         if u.path == "/api/reset":
             sid = q.get("session", "")
@@ -642,6 +706,10 @@ def main(argv=None):
     t = time.time()
     CHECKER = PPEChecker(load_config(CONFIG_PATH))
     print(f"PPE Detection: {url}  (model {CHECKER.model_name}, ready in {time.time() - t:.1f} s, Ctrl+C to stop)", flush=True)
+    st = nx().status()
+    if st.get("found"):
+        print(f"NX Witness {st.get('system') or ''} found at {st['url']}"
+              + (f", login {st['user']} ({st['source']})" if st["user"] else ": log in once in Settings, NX Witness"), flush=True)
     if a.open:
         import webbrowser
         webbrowser.open(url)

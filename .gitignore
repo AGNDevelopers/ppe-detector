@@ -22,3 +22,6 @@ datasets/
 # Label Studio: its own environment and its data (projects, labels, login)
 .venv-label/
 .labelstudio/
+# NX Witness login (password encrypted with Windows DPAPI, still private)
+nx_login.json
+nx_login.tmp

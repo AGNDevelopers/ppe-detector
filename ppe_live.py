@@ -21,7 +21,7 @@ import os
 import threading
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import cv2
 import numpy as np
@@ -79,6 +79,22 @@ def stream_source_ok(src: str) -> bool:
         return True
     p = Path(src)
     return p.suffix.lower() in VIDEO_EXT and p.is_file()
+
+
+NX_PORT = int(os.environ.get("NX_PORT", "7001"))
+
+
+def with_nx_login(src: str) -> str:
+    """An NX Witness address without a login (rtsp://<nx server>:7001/<camera id>) gets the NX_USER /
+    NX_PASS environment variables, so the password never has to be typed into the page or appear in
+    the browser's address history. A camera's own address (any other port) is left alone, so a wrong
+    login can't lock the camera out; a URL that already has a login is left alone too.
+    (Pallet Box Counter's pallet_live.with_nx_login.)"""
+    user, pw = os.environ.get("NX_USER", ""), os.environ.get("NX_PASS", "")
+    u = urlparse(src)
+    if not user or u.scheme.lower() not in ("rtsp", "rtsps") or u.username or u.port != NX_PORT:
+        return src
+    return u._replace(netloc=f"{quote(user, safe='')}:{quote(pw, safe='')}@{u.netloc}").geturl()
 
 
 def safe_source_name(src: str) -> str:

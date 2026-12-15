@@ -115,6 +115,34 @@
   .slider output { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
   .help { font-size: 12.5px; color: var(--muted); margin: 0 0 14px; }
   .save-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; font-size: 13px; color: var(--muted); }
+  .formrow { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 13px; margin-bottom: 12px; }
+  .formrow .field { width: 100%; }
+  @media (max-width: 500px) { .formrow { grid-template-columns: minmax(0, 1fr); } }
+
+  /* NX Witness: the server's cameras to pick from (no addresses or passwords in the page); same as the Pallet Box Counter */
+  .nxbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+  .nxbar b { color: var(--text); }
+  .nxbar .grow, .connbar .grow { flex: 1 1 auto; }
+  .camgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .camcard { text-align: left; padding: 0; border-radius: 12px; overflow: hidden; background: var(--inset); border: 1px solid var(--line-soft);
+    cursor: pointer; color: var(--body); font: inherit; transition: border-color .15s; }
+  .camcard:hover:not([disabled]) { border-color: var(--blue-ink); }
+  .camcard[disabled] { opacity: .5; cursor: not-allowed; }
+  .camcard.last { border-color: var(--blue-line); }
+  .camcard .pic { aspect-ratio: 16 / 9; background: #000; display: grid; place-items: center; color: var(--faint); font-size: 22px; }
+  .camcard .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .camcard .meta { padding: 8px 10px; display: grid; gap: 5px; }
+  .camcard .meta b { color: var(--text); font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .camcard .meta span { display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--faint); }
+  .nxmsg { padding: 14px 16px; border-radius: 12px; background: var(--inset); border: 1px solid var(--line-soft); font-size: 13px; color: var(--muted);
+    display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 12px; line-height: 1.5; }
+  .nxmsg b { color: var(--text); }
+  .nxmsg .bi { font-size: 20px; color: var(--blue-ink); }
+  .nxmsg > span { flex: 1 1 260px; }
+  details.manual { margin-bottom: 12px; font-size: 13px; color: var(--muted); }
+  details.manual summary { cursor: pointer; margin-bottom: 8px; }
+  .connbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; font-size: 13px; color: var(--muted); }
+  .connbar b { color: var(--text); }
 
   .guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
   .legend { display: grid; gap: 12px; }
@@ -232,17 +260,29 @@
               <div class="card-head">
                 <h2><span class="icon-tile"><i class="bi bi-webcam"></i></span><span>Network camera<br><span class="req-line"></span></span></h2>
               </div>
-              <div class="livebar">
-                <label for="streamSrc" class="hint" style="flex-basis:100%">Enter the address of a network camera (or the path of a video file on this computer).</label>
-                <input type="text" id="streamSrc" class="field url" placeholder="rtsp://user:password@192.168.1.20:554/stream1" autocomplete="off" spellcheck="false">
-                <button class="btn primary" id="streamStart" type="button"><i class="bi bi-plug"></i> Connect</button>
-                <button class="btn" id="streamStop" type="button" disabled><i class="bi bi-stop-circle"></i> Stop</button>
+              <!-- choosing: the NX server's cameras (or an address) -->
+              <div id="camPick">
+                <div class="nxbar" id="nxBar"></div>
+                <div class="nxmsg" id="nxMsg" hidden></div>
+                <div class="camgrid" id="camGrid" aria-label="Cameras on the NX Witness server"></div>
+                <details class="manual" id="manualCam">
+                  <summary>Other camera address (RTSP) or a video file on this computer</summary>
+                  <div class="livebar">
+                    <input type="text" id="streamSrc" class="field url" placeholder="rtsp://user:password@camera-ip:554/...   or   C:\clips\site.mp4" autocomplete="off" spellcheck="false" aria-label="Camera address or video file">
+                    <button class="btn primary" id="streamStart" type="button"><i class="bi bi-plug"></i> Connect</button>
+                  </div>
+                </details>
+              </div>
+              <!-- connected -->
+              <div class="connbar" id="connBar" hidden>
+                <i class="bi bi-webcam"></i><span>Connected: <b id="connName"></b></span><span class="grow"></span>
+                <button class="btn" id="changeCam" type="button"><i class="bi bi-grid"></i> Change camera</button>
+                <button class="btn" id="streamStop" type="button"><i class="bi bi-stop-circle"></i> Stop</button>
               </div>
               <div class="alertbox" id="streamErr" role="alert" hidden></div>
               <div class="camalert" id="camAlert" role="alert" hidden></div>
               <div class="camok" id="camOk" role="status" hidden></div>
-              <div class="stage live-stage">
-                <div class="empty" id="streamEmpty"><i class="bi bi-webcam" style="font-size:28px"></i><br><b>Not connected</b><br>Paste the camera's address above. It usually starts with rtsp:// and is in the camera's settings.</div>
+              <div class="stage live-stage" id="camStage" hidden>
                 <img id="streamImg" alt="Live camera with people and equipment marked" hidden>
                 <span class="livebadge" id="camBadge" hidden>Live</span>
               </div>
@@ -332,6 +372,25 @@
           <button class="btn primary" id="saveCfg" type="button"><i class="bi bi-check2"></i> Save settings</button>
           <span id="saveNote">Applies to the next photo or frame.</span>
           <span id="modelNote" style="margin-left:auto;color:var(--faint)"></span>
+        </div>
+        <div class="settings" style="margin-top:20px">
+          <div class="card">
+            <div class="card-head"><h2><i class="bi bi-hdd-network"></i> NX Witness</h2></div>
+            <p class="help">The NX server that records your cameras. Log in once here: the Network camera view then lists its cameras, and streams come through NX, so no camera address or password is needed. Use a <b>local</b> NX user (Viewer role is enough). An Nx Cloud (email) login doesn't work for other programs.</p>
+            <form id="nxForm" autocomplete="off">
+              <div class="formrow"><label for="nxUrl">Server</label>
+                <input class="field" id="nxUrl" placeholder="localhost:7001" spellcheck="false"></div>
+              <div class="formrow"><label for="nxUser">Username</label>
+                <input class="field" id="nxUser" spellcheck="false" autocomplete="off"></div>
+              <div class="formrow"><label for="nxPass">Password</label>
+                <input class="field" id="nxPass" type="password" autocomplete="new-password"></div>
+              <p class="help" id="nxState" style="color:var(--text)" aria-live="polite"></p>
+              <div class="save-row" style="margin-top:0">
+                <button class="btn primary" id="nxSave" type="submit"><i class="bi bi-plug"></i> Test and save</button>
+                <button class="btn" id="nxForget" type="button"><i class="bi bi-x-circle"></i> Forget login</button>
+              </div>
+            </form>
+          </div>
         </div>
       </section>
 
@@ -431,6 +490,7 @@
     });
     $("eyebrow").textContent = name === "check" && source !== "photos" ? `Monitoring · ${source === "video" ? "Video & webcam" : "Network camera"}` : TITLES[name];
     if (src) setSource(src);
+    if ((name === "check" && source === "camera" && !strm.session) || name === "settings") loadNx();
     const want = name === "check" && source !== "photos" ? source : name;
     if (location.hash !== "#" + want) history.replaceState(null, "", "#" + want);
   }
@@ -927,11 +987,11 @@
   $("videoStop").addEventListener("click", stopVideo);
 
   /* ---- network camera: read and checked on the server (/stream); signal state + alerts from /api/events ---- */
-  const strm = { session: null, poll: null, since: 0, src: "", state: null, lostAt: 0, alarmAt: 0, okTimer: null, failures: 0, alerts: 0 };
+  const strm = { session: null, poll: null, since: 0, src: "", nx: "", name: "", state: null, lostAt: 0, alarmAt: 0, okTimer: null, failures: 0, alerts: 0, people: 0 };
   const fmtTime = (sec) => { const d = new Date(sec * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
   const fmtDur = (sec) => sec < 60 ? `${Math.round(sec)} s` : `${Math.floor(sec / 60)} min ${Math.round(sec % 60)} s`;
   function streamUrl(resume) {
-    const p = new URLSearchParams({ src: strm.src, session: strm.session });
+    const p = new URLSearchParams(strm.nx ? { nx: strm.nx, name: strm.name, session: strm.session } : { src: strm.src, session: strm.session });
     if (resume) p.set("resume", "1");
     return "/stream?" + p.toString();
   }
@@ -972,22 +1032,33 @@
     $("camNote").textContent = notes.join(" "); $("camNote").hidden = false;
     strm.state = state;
   }
-  $("streamStart").addEventListener("click", () => {
-    const src = $("streamSrc").value.trim();
-    if (!src) { $("streamErr").textContent = "Enter the camera's address first."; $("streamErr").hidden = false; return; }
+  function camConnected(on) {
+    $("camPick").hidden = on; $("connBar").hidden = !on; $("camStage").hidden = !on;
+    if (!on) { $("camAlert").hidden = true; $("camOk").hidden = true; $("camNote").hidden = true; }
+  }
+  // target = { nx: <NX camera id>, name } (address and login stay on the server) or { src: rtsp://... / video file }
+  function connectCamera(target) {
     stopStream();
-    Object.assign(strm, { session: newSession(), since: 0, src, state: null, failures: 0, alerts: 0, people: 0 });
+    Object.assign(strm, { session: newSession(), since: 0, src: target.src || "", nx: target.nx || "", name: target.name || target.src || "",
+      state: null, failures: 0, alerts: 0, people: 0 });
+    try { if (target.nx) localStorage.setItem("ppeNxCamera", target.nx); } catch {}
     $("streamErr").hidden = true;
     try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); } catch {}   // unlock sound with this click
     const img = $("streamImg");
-    img.onerror = () => {
+    img.onerror = async () => {
       if (strm.state) return;   // was connected once: the checker keeps reconnecting and the banner says so
-      $("streamErr").textContent = "Couldn't connect. Check the address, username and password, and that this computer can reach the camera.";
-      $("streamErr").hidden = false; stopStream();
+      let why = target.nx ? "Couldn't open this camera through NX Witness."
+        : "Couldn't connect. Check the address, username and password, and that this computer can reach the camera.";
+      if (target.nx) {
+        try { const st = await (await fetch("/api/nx?check=1", { cache: "no-store" })).json();
+          why += !st.found ? " The NX server isn't answering." : st.logged_in === false ? " " + st.error : " It may be offline in NX: try Refresh."; } catch {}
+      }
+      stopStream(); $("streamErr").textContent = why; $("streamErr").hidden = false;
     };
     img.src = streamUrl(false);
-    img.hidden = false; $("streamEmpty").hidden = true; $("streamStop").disabled = false; $("camBadge").hidden = false;
-    $("camBadge").textContent = "Connecting…"; $("camBadge").classList.add("paused");
+    img.hidden = false; camConnected(true);
+    $("connName").textContent = target.nx ? `${target.name} (NX Witness)` : target.name;
+    $("camBadge").hidden = false; $("camBadge").textContent = "Connecting…"; $("camBadge").classList.add("paused");
     strm.poll = setInterval(async () => {
       try {
         const r = await (await fetch(`/api/events?session=${strm.session}&since=${strm.since}`, { cache: "no-store" })).json();
@@ -997,14 +1068,120 @@
         if (++strm.failures === 4) showLost("The detection engine isn't responding. Check that it's still running (start.bat).");
       }
     }, 700);
+  }
+  try { const saved = localStorage.getItem("ppeStreamSrc"); if (saved && !$("streamSrc").value) $("streamSrc").value = saved; } catch {}
+  $("streamStart").addEventListener("click", () => {
+    const src = $("streamSrc").value.trim();
+    if (!src) { $("streamErr").textContent = "Enter the camera's address first."; $("streamErr").hidden = false; return; }
+    // remember the address for next time, but never one with a password in it
+    try { if (!/\/\/[^/]*@/.test(src)) localStorage.setItem("ppeStreamSrc", src); } catch {}
+    connectCamera({ src, name: src.replace(/\/\/[^/@]*@/, "//") });
   });
   function stopStream() {
     clearInterval(strm.poll); strm.poll = null;
     const img = $("streamImg"); img.onerror = null; img.removeAttribute("src"); img.hidden = true;
-    $("streamEmpty").hidden = false; $("streamStop").disabled = true;
-    $("camAlert").hidden = true; $("camOk").hidden = true; $("camBadge").hidden = true; $("camNote").hidden = true; strm.state = null;
+    $("camBadge").hidden = true; strm.state = null; strm.session = null;
+    camConnected(false);
   }
   $("streamStop").addEventListener("click", stopStream);
+  $("changeCam").addEventListener("click", () => { stopStream(); loadNx(true); });
+
+  /* ---- NX Witness: find the server, list its cameras, pick one (same as the Pallet Box Counter) ---- */
+  const nxState = { status: null, cameras: [], loading: false, stamp: 0 };
+  const lastCam = () => { try { return localStorage.getItem("ppeNxCamera") || ""; } catch { return ""; } };
+  function escapeHtml(t) { return String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  function nxMessage(ic, html, btnText, onBtn) {
+    const box = $("nxMsg"); const t = el("span"); t.innerHTML = html;
+    box.replaceChildren(icon(ic), t);
+    if (btnText) { const b = el("button", "btn", btnText); b.type = "button"; b.addEventListener("click", onBtn); box.append(b); }
+    box.hidden = false;
+  }
+  const toNxSettings = () => { showTab("settings"); setTimeout(() => $(nxState.status?.user ? "nxPass" : "nxUser").focus(), 50); };
+  function renderNxBar() {
+    const st = nxState.status, bar = $("nxBar");
+    if (!st) { bar.replaceChildren(el("span", "", "Looking for NX Witness…")); return; }
+    const host = escapeHtml((st.url || "").replace(/^https?:\/\//, ""));
+    const t = el("span");
+    t.innerHTML = st.found ? `NX Witness <b>${escapeHtml(st.system || st.server || "server")}</b> · ${host}` + (st.logged_in ? ` · signed in as <b>${escapeHtml(st.user)}</b>` : "")
+      : `No NX Witness server at <b>${host}</b>`;
+    const refresh = el("button", "btn ghost", ""); refresh.type = "button"; refresh.append(icon("arrow-clockwise"), document.createTextNode(" Refresh"));
+    refresh.addEventListener("click", () => loadNx(true));
+    const set = el("button", "btn ghost", ""); set.type = "button"; set.append(icon("gear"), document.createTextNode(" NX settings"));
+    set.addEventListener("click", toNxSettings);
+    bar.replaceChildren(icon("hdd-network"), t, el("span", "grow"), refresh, set);
+  }
+  function renderCamGrid() {
+    const grid = $("camGrid"), st = nxState.status;
+    grid.replaceChildren(); $("nxMsg").hidden = true;
+    if (!st) return;
+    if (!st.found) {
+      nxMessage("plug", "<b>NX Witness wasn't found.</b> Check that the NX server is running, or set its address in Settings. You can still connect a camera by its address below.", "NX settings", toNxSettings);
+      $("manualCam").open = true; return;
+    }
+    if (!st.user) { nxMessage("person-lock", `<b>NX Witness ${escapeHtml(st.system || "")} is running on ${escapeHtml((st.url || "").replace(/^https?:\/\//, ""))}.</b> Log in to it once in Settings and its cameras appear here.`, "Log in to NX", toNxSettings); return; }
+    if (st.logged_in === false || st.error) { nxMessage("exclamation-triangle", `<b>NX refused the saved login.</b> ${escapeHtml(st.error || "")}`, "Fix the login", toNxSettings); return; }
+    if (!nxState.cameras.length) { nxMessage("camera-video-off", "<b>No cameras on this NX server.</b>"); return; }
+    const last = lastCam();
+    for (const c of nxState.cameras) {
+      const ok = c.status === "Online" || c.status === "Recording";
+      const b = el("button", "camcard" + (c.id === last ? " last" : "")); b.type = "button"; b.disabled = !ok;
+      b.title = ok ? `Watch ${c.name} for PPE` : `${c.name} is ${c.status.toLowerCase()} in NX`;
+      const pic = el("div", "pic");
+      if (ok) { const im = el("img"); im.loading = "lazy"; im.alt = ""; im.src = `/api/nx/thumb?id=${c.id}&t=${nxState.stamp}`; im.onerror = () => im.replaceWith(icon("camera-video")); pic.append(im); }
+      else pic.append(icon("camera-video-off"));
+      const meta = el("div", "meta"); meta.append(el("b", "", c.name));
+      const line = el("span"); line.append(icon(ok ? "circle-fill" : "circle"), document.createTextNode(` ${c.status}${c.ip ? " · " + c.ip : ""}${c.id === last ? " · last used" : ""}`));
+      line.firstChild.style.color = ok ? "#22c55e" : "var(--faint)"; line.firstChild.style.fontSize = "8px";
+      meta.append(line); b.append(pic, meta);
+      b.addEventListener("click", () => connectCamera({ nx: c.id, name: c.name }));
+      grid.append(b);
+    }
+  }
+  async function loadNx(refresh) {
+    if (nxState.loading) return; nxState.loading = true;
+    if (refresh || !nxState.status) { nxState.status = null; renderNxBar(); }
+    try {
+      nxState.status = await (await fetch("/api/nx?check=1", { cache: "no-store" })).json();
+      nxState.cameras = []; nxState.stamp = Date.now();
+      if (nxState.status.found && nxState.status.logged_in) {
+        const r = await fetch("/api/nx/cameras", { cache: "no-store" }); const j = await r.json();
+        if (r.ok) nxState.cameras = j.cameras;
+        else Object.assign(nxState.status, { error: j.error, logged_in: j.code === "unreachable" ? null : false, found: j.code !== "unreachable" });
+      }
+    } catch { nxState.status = { found: false, url: "the NX server", error: "the detection engine isn't responding" }; }
+    nxState.loading = false;
+    renderNxBar(); renderCamGrid(); renderNxSettings();
+  }
+  // Settings · NX Witness
+  function renderNxSettings() {
+    const st = nxState.status; if (!st) return;
+    if (document.activeElement?.closest?.("#nxForm") == null) {
+      $("nxUrl").value = (st.url || "").replace(/^https:\/\//, ""); $("nxUser").value = st.user || "";
+      $("nxPass").value = ""; $("nxPass").placeholder = st.has_password ? "Saved (leave empty to keep it)" : "";
+    }
+    $("nxForget").disabled = st.source !== "settings";
+    $("nxState").textContent = !st.found ? "No NX server answers at this address."
+      : st.logged_in ? `Connected to ${st.system || "NX"} as ${st.user}${st.source === "environment" ? " (from the NX_USER / NX_PASS environment variables)" : ""}. ${nxState.cameras.length} camera${nxState.cameras.length === 1 ? "" : "s"}.`
+      : st.user ? `Not connected: ${st.error || "login refused"}` : `Found ${st.system || "NX"} (version ${st.version || "?"}). Enter a local NX user to log in.`;
+  }
+  $("nxForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("nxSave").disabled = true; $("nxState").textContent = "Testing the login…";
+    try {
+      const r = await fetch("/api/nx", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: $("nxUrl").value, user: $("nxUser").value, password: $("nxPass").value || null }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "NX didn't accept the login.");
+      $("nxPass").value = ""; document.activeElement?.blur?.();
+      toast(`Logged in to NX Witness ${j.system || ""} as ${j.user}. Its cameras are in Monitoring, Network camera.`);
+      await loadNx(true);
+    } catch (err) { $("nxState").textContent = "Not saved: " + err.message; }
+    $("nxSave").disabled = false;
+  });
+  $("nxForget").addEventListener("click", async () => {
+    try { await fetch("/api/nx/forget", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); toast("NX login removed from this computer."); } catch {}
+    loadNx(true);
+  });
   $("streamImg").addEventListener("click", () => { if ($("streamImg").src) zoom($("streamImg").src); });
 
   // Sound for live alerts and camera signal loss: a per-viewer choice, kept in this browser.
